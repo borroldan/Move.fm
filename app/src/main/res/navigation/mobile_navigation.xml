@@ -22,4 +22,28 @@
         android:name="com.example.movefm.ui.slideshow.SlideshowFragment"
         android:label="@string/menu_slideshow"
         tools:layout="@layout/fragment_slideshow" />
+
+    <fragment
+        android:id="@+id/nav_settings"
+        android:name="com.example.movefm.ui.settings.SettingsFragment"
+        android:label="@string/action_settings"
+        tools:layout="@layout/fragment_settings" />
+
+    <fragment
+        android:id="@+id/nav_listen_history"
+        android:name="com.example.movefm.ui.history.RecentlyListenedFragment"
+        android:label="@string/menu_recently_listened"
+        tools:layout="@layout/fragment_recently_listened" />
+
+    <fragment
+        android:id="@+id/nav_statistics"
+        android:name="com.example.movefm.ui.statistics.StatisticsFragment"
+        android:label="@string/menu_statistics"
+        tools:layout="@layout/fragment_statistics" />
+
+    <fragment
+        android:id="@+id/nav_profile"
+        android:name="com.example.movefm.ui.profile.ProfileFragment"
+        android:label="@string/menu_profile"
+        tools:layout="@layout/fragment_profile" />
 </navigation>
