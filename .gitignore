@@ -13,3 +13,18 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local tooling and documents
+CLAUDE.md
+.claude/
+thesis/
+documentation/
+
+# Secrets and keys - never commit
+google-services.json
+secrets.properties
+*.jks
+*.keystore
+
+# Kotlin compiler logs
+.kotlin/
