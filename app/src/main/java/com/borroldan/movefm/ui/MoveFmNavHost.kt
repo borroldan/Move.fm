@@ -27,6 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import com.borroldan.movefm.R
 import com.borroldan.movefm.ui.auth.LoginScreen
 import com.borroldan.movefm.ui.auth.RegisterScreen
+import com.borroldan.movefm.ui.history.HistoryScreen
 import com.borroldan.movefm.ui.main.EmptyScreen
 import com.borroldan.movefm.ui.main.ProfileScreen
 import com.borroldan.movefm.ui.main.SettingsScreen
@@ -92,7 +93,7 @@ fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
                     SpotifyGate(spotify, connectSpotify) { EmptyScreen(R.string.home_empty) }
                 }
                 composable(Tab.HISTORY.route) {
-                    SpotifyGate(spotify, connectSpotify) { EmptyScreen(R.string.history_empty) }
+                    SpotifyGate(spotify, connectSpotify) { HistoryScreen() }
                 }
                 composable(Tab.STATISTICS.route) {
                     SpotifyGate(spotify, connectSpotify) { EmptyScreen(R.string.statistics_empty) }
@@ -102,6 +103,7 @@ fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
                     SettingsScreen(
                         darkTheme = darkTheme,
                         onDarkModeChange = settings::setDarkMode,
+                        onReconnectSpotify = connectSpotify,
                         onLogOut = {
                             settings.logOut()
                             navController.replaceAll(LOGIN)

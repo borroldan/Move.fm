@@ -3,9 +3,9 @@
 <data-extraction-rules>
     <!-- Spotify tokens must never leave the device. -->
     <cloud-backup>
-        <exclude domain="file" path="datastore/spotify_auth.preferences_pb" />
+        <exclude domain="file" path="datastore/spotify_tokens.preferences_pb" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="file" path="datastore/spotify_auth.preferences_pb" />
+        <exclude domain="file" path="datastore/spotify_tokens.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

@@ -3,6 +3,7 @@ package com.borroldan.movefm.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -21,5 +22,31 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun setDarkMode(enabled: Boolean) {
         context.dataStore.edit { it[darkModeKey] = enabled }
+    }
+
+    private val syncIntervalKey = intPreferencesKey("sync_interval_minutes")
+
+    /** How often the listening history is copied from Spotify, in minutes. */
+    val syncIntervalMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[syncIntervalKey]?.takeIf { it in SYNC_INTERVALS } ?: DEFAULT_SYNC_INTERVAL
+    }
+
+    suspend fun setSyncIntervalMinutes(minutes: Int) {
+        require(minutes in SYNC_INTERVALS)
+        context.dataStore.edit { it[syncIntervalKey] = minutes }
+    }
+
+    private val liveTrackingKey = booleanPreferencesKey("live_tracking")
+
+    /** Live tracking of what is playing; on unless the user turns it off. */
+    val liveTracking: Flow<Boolean> = context.dataStore.data.map { it[liveTrackingKey] ?: true }
+
+    suspend fun setLiveTracking(enabled: Boolean) {
+        context.dataStore.edit { it[liveTrackingKey] = enabled }
+    }
+
+    companion object {
+        val SYNC_INTERVALS = listOf(5, 15, 30, 60)
+        const val DEFAULT_SYNC_INTERVAL = 30
     }
 }

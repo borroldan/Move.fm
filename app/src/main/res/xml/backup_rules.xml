@@ -2,5 +2,5 @@
 <!-- Auto Backup rules for Android 11 and lower. -->
 <full-backup-content>
     <!-- Spotify tokens must never leave the device. -->
-    <exclude domain="file" path="datastore/spotify_auth.preferences_pb" />
+    <exclude domain="file" path="datastore/spotify_tokens.preferences_pb" />
 </full-backup-content>

@@ -1,7 +1,32 @@
 package com.borroldan.movefm
 
 import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import com.borroldan.movefm.live.LiveTrackingController
+import com.borroldan.movefm.work.HistorySyncScheduler
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @HiltAndroidApp
-class MoveFmApp : Application()
+class MoveFmApp : Application(), Configuration.Provider {
+    @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var syncScheduler: HistorySyncScheduler
+    @Inject lateinit var liveTracking: LiveTrackingController
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // WorkManager is initialised on demand with this configuration (see the manifest), so the
+    // workers can receive their dependencies from Hilt.
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+
+    override fun onCreate() {
+        super.onCreate()
+        syncScheduler.start(appScope)
+        liveTracking.start(appScope)
+    }
+}

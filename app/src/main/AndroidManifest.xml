@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".MoveFmApp"
@@ -37,6 +39,28 @@
                 <data android:scheme="movefm" android:host="callback" />
             </intent-filter>
         </activity>
+
+        <!-- Live tracking of what is playing on Spotify; a user-facing feature that can be switched off. -->
+        <service
+            android:name=".live.LiveTrackingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Records the music the user plays on Spotify, at the user's request" />
+        </service>
+
+        <!-- WorkManager is initialised by MoveFmApp (Hilt worker factory), not at startup. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>

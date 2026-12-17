@@ -17,12 +17,54 @@
     <string name="dark_mode">Dark mode</string>
     <string name="fill_all_fields">Please fill in all fields</string>
     <string name="home_empty">Recommendations will appear here.</string>
-    <string name="history_empty">No listening history yet.</string>
     <string name="statistics_empty">Statistics appear once there is listening data.</string>
     <string name="profile_unavailable">Profile details could not be loaded.</string>
     <string name="spotify_connect">Connect Spotify</string>
     <string name="spotify_connect_explanation">Move.fm needs your Spotify listening history for this page. Connect your Spotify account to continue.</string>
     <string name="spotify_connect_failed">Could not connect your Spotify account. Please try again.</string>
     <string name="spotify_access_denied">Spotify access was not granted.</string>
-    <string name="spotify_not_configured">Spotify is not configured in this build (missing client ID).</string>
+    <string name="spotify_not_configured">Spotify is not configured in this build: spotify.clientId in local.properties is missing or invalid.</string>
+    <string name="spotify_section_title">Spotify</string>
+    <string name="spotify_status_connected">Your Spotify account is connected.</string>
+    <string name="spotify_status_not_connected">No Spotify account is connected.</string>
+    <string name="spotify_disconnect">Disconnect Spotify</string>
+    <string name="spotify_disconnect_title">Disconnect Spotify?</string>
+    <string name="spotify_disconnect_message">Move.fm will stop reading your listening history on all your devices. You can connect again at any time. To remove Move.fm\'s access completely, also remove it under Manage apps in your Spotify account settings.</string>
+    <string name="spotify_disconnect_failed">Could not disconnect Spotify. Check your connection and try again.</string>
+    <string name="history_none_yet">No listens yet. Play something on Spotify, then pull down to refresh.</string>
+    <string name="history_load_failed">Could not load your listening history. Check your connection.</string>
+    <string name="history_sync_failed">Could not fetch new listens from Spotify. Pull down to try again.</string>
+    <string name="history_settings_title">Listening history</string>
+    <string name="sync_interval">Check Spotify for new listens every</string>
+    <string name="minutes_short">%d min</string>
+    <string name="sync_interval_note">Spotify only keeps your last 50 listens, so with long gaps between checks older ones can be missed. Android may delay checks to save battery.</string>
+    <string name="import_history_explanation">Import your earlier listens from your Spotify data download (Spotify account → Privacy settings → Download your data). Select the ZIP file or the streaming history JSON files. Streams shorter than 30 seconds are not imported.</string>
+    <string name="import_history">Import Spotify history</string>
+    <plurals name="import_running">
+        <item quantity="one">Importing… %d listen saved</item>
+        <item quantity="other">Importing… %d listens saved</item>
+    </plurals>
+    <plurals name="import_done">
+        <item quantity="one">Imported %1$d listen (%2$d entries skipped).</item>
+        <item quantity="other">Imported %1$d listens (%2$d entries skipped).</item>
+    </plurals>
+    <string name="import_no_files">No Spotify streaming history files were found in the selection.</string>
+    <string name="import_failed">The import failed. Check your connection and the selected files, then try again.</string>
+    <string name="remove_imported">Remove imported listens</string>
+    <string name="remove_imported_title">Remove imported listens?</string>
+    <string name="remove_imported_message">All listens imported from Spotify data downloads will be deleted on every device. Listens collected by Move.fm are kept.</string>
+    <string name="remove_imported_confirm">Remove</string>
+    <string name="removing_imported">Removing imported listens…</string>
+    <plurals name="removed_imported">
+        <item quantity="one">Removed %d imported listen.</item>
+        <item quantity="other">Removed %d imported listens.</item>
+    </plurals>
+    <string name="live_tracking">Live tracking</string>
+    <string name="live_tracking_explanation">Move.fm checks what you are playing on Spotify every few seconds while music plays, and about once a minute otherwise. A track counts as a listen after 5 seconds, so listens appear faster and more reliably than from Spotify\'s own list. This uses more battery, and Android shows a silent notification while it runs. Live tracking starts when you open Move.fm.</string>
+    <string name="live_tracking_reconnect">Spotify has to be reconnected once to allow live tracking.</string>
+    <string name="reconnect_spotify">Reconnect Spotify</string>
+    <string name="live_channel_name">Live tracking</string>
+    <string name="live_channel_description">Shown while Move.fm tracks what you play on Spotify.</string>
+    <string name="live_notification_title">Tracking your Spotify listening</string>
+    <string name="live_notification_text">You can turn this off in Move.fm settings.</string>
 </resources>

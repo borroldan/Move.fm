@@ -1,5 +1,6 @@
 package com.borroldan.movefm.ui.spotify
 
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+// Logs only the failure reason, never codes or tokens.
+private const val TAG = "MoveFmSpotify"
+
 data class SpotifyConnectState(val connecting: Boolean = false, @StringRes val error: Int? = null)
 
 private const val VERIFIER = "spotify_code_verifier"
@@ -31,6 +35,11 @@ class SpotifyViewModel @Inject constructor(
 ) : ViewModel() {
     /** Null until the stored state has been read. */
     val connected = repository.isConnected.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        // Lives as long as the main screen, so the pairing stays in sync with the account while the app is open.
+        viewModelScope.launch { repository.keepInSync() }
+    }
 
     private val _state = MutableStateFlow(SpotifyConnectState())
     val state = _state.asStateFlow()
@@ -58,20 +67,29 @@ class SpotifyViewModel @Inject constructor(
                 val code = response.code
                 // The state check rejects responses that do not belong to this login attempt.
                 if (code == null || verifier == null || response.state != expectedState) {
+                    Log.w(TAG, "Rejected response: code=${code != null} verifier=${verifier != null} stateMatches=${response.state == expectedState}")
                     fail(R.string.spotify_connect_failed)
                     return
                 }
                 viewModelScope.launch {
                     _state.value = runCatching { repository.completeAuthorization(code, verifier) }.fold(
                         onSuccess = { SpotifyConnectState() },
-                        onFailure = { SpotifyConnectState(error = R.string.spotify_connect_failed) },
+                        onFailure = {
+                            Log.w(TAG, "Completing the connection failed", it)
+                            SpotifyConnectState(error = R.string.spotify_connect_failed)
+                        },
                     )
                 }
             }
             AuthorizationResponse.Type.CANCELLED -> _state.value = SpotifyConnectState()
-            AuthorizationResponse.Type.ERROR ->
+            AuthorizationResponse.Type.ERROR -> {
+                Log.w(TAG, "Spotify returned an error: ${response.error}")
                 fail(if (response.error == "access_denied") R.string.spotify_access_denied else R.string.spotify_connect_failed)
-            else -> fail(R.string.spotify_connect_failed)
+            }
+            else -> {
+                Log.w(TAG, "Unexpected response type: ${response.type}")
+                fail(R.string.spotify_connect_failed)
+            }
         }
     }
 
