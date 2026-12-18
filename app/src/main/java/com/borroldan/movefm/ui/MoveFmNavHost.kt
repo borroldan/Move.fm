@@ -28,6 +28,7 @@ import com.borroldan.movefm.R
 import com.borroldan.movefm.ui.auth.LoginScreen
 import com.borroldan.movefm.ui.auth.RegisterScreen
 import com.borroldan.movefm.ui.history.HistoryScreen
+import com.borroldan.movefm.ui.stats.StatsScreen
 import com.borroldan.movefm.ui.main.EmptyScreen
 import com.borroldan.movefm.ui.main.ProfileScreen
 import com.borroldan.movefm.ui.main.SettingsScreen
@@ -96,7 +97,7 @@ fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
                     SpotifyGate(spotify, connectSpotify) { HistoryScreen() }
                 }
                 composable(Tab.STATISTICS.route) {
-                    SpotifyGate(spotify, connectSpotify) { EmptyScreen(R.string.statistics_empty) }
+                    SpotifyGate(spotify, connectSpotify) { StatsScreen() }
                 }
                 composable(Tab.PROFILE.route) { ProfileScreen() }
                 composable(Tab.SETTINGS.route) {

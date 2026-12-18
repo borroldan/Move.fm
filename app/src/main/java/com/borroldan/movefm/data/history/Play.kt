@@ -14,9 +14,29 @@ data class Play(
     val artists: List<ArtistRef>,
     val trackId: String? = null,
     val album: String? = null,
+    /** Small cover for lists. */
     val imageUrl: String? = null,
     val durationMs: Long? = null,
     val source: String = SOURCE_SPOTIFY_API,
+    /** Largest cover, for the details view; missing on listens saved before it was added. */
+    val coverUrl: String? = null,
+    /** Null until genres were looked up; empty if none were found. Written by GenreTagger only. */
+    val genres: List<String>? = null,
+    /**
+     * The album's release date as Spotify gives it: "1997", "1997-05" or "1997-05-21". Missing on
+     * imported listens and on listens saved before it was added (those get it when opened).
+     */
+    val releaseDate: String? = null,
+    /**
+     * The year the song first came out (see originalYear in GenreRules): 0 if unknown, null until
+     * looked up. Written by GenreTagger only.
+     */
+    val originalYear: Int? = null,
+    /**
+     * How long the track really played: measured by live tracking (written when the track ends) or
+     * taken from the data download on import. Null for listens known only from Spotify's list.
+     */
+    val listenedMs: Long? = null,
 ) {
     /**
      * Epoch milliseconds as text. The database orders keys as strings; all play times since 2001
@@ -33,6 +53,9 @@ data class Play(
         "imageUrl" to imageUrl,
         "durationMs" to durationMs,
         "source" to source,
+        "coverUrl" to coverUrl,
+        "releaseDate" to releaseDate,
+        "listenedMs" to listenedMs,
     )
 
     companion object {
@@ -61,6 +84,8 @@ fun TrackObject.toPlay(playedAt: Long, source: String) = Play(
     imageUrl = album?.images?.let(::thumbnail),
     durationMs = durationMs,
     source = source,
+    coverUrl = album?.images?.maxByOrNull { it.width ?: 0 }?.url,
+    releaseDate = album?.releaseDate?.takeIf { releaseYear(it) != null },
 )
 
 /** Tolerance when matching the same listen seen by live tracking and by Spotify's list. */

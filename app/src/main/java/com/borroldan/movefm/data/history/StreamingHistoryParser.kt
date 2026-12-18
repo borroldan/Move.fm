@@ -62,6 +62,7 @@ class StreamingHistoryParser(private val minPlayedMs: Long = MIN_PLAYED_MS) {
             trackId = entry.text("spotify_track_uri")?.removePrefix("spotify:track:"),
             album = entry.text("master_metadata_album_album_name"),
             source = Play.SOURCE_IMPORT,
+            listenedMs = msPlayed,
         )
     }
 

@@ -80,4 +80,23 @@ class PlaybackTrackerTest {
         assertTrue(isSameLiveListen(live, live.copy(playedAt = 1_004_000)))
         assertFalse(isSameLiveListen(live, live.copy(playedAt = 1_300_000)))
     }
+
+    @Test
+    fun aFinishedListenReportsHowLongItReallyPlayed() {
+        val tracker = PlaybackTracker()
+        tracker.observe(0, playing("a", 0))
+        assertTrue(tracker.observe(30_000, playing("a", 30_000)) != null)
+        assertNull(tracker.takeEnded())
+        // Skipped about 50 s in: "b" began 2 s before this poll, so "a" played on for 18 s after the last one.
+        tracker.observe(50_000, playing("b", 2_000))
+        assertEquals(0L to 48_000L, tracker.takeEnded())
+        assertNull(tracker.takeEnded())
+        // A skipped track that was never counted reports nothing.
+        tracker.observe(52_000, playing("c", 0))
+        assertNull(tracker.takeEnded())
+        // Stopping counts as an end too, but not beyond the end of the track.
+        tracker.observe(60_000, playing("c", 8_000))
+        tracker.observe(400_000, null)
+        assertEquals(52_000L to 200_000L, tracker.takeEnded())
+    }
 }

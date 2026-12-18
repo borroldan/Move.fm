@@ -31,6 +31,10 @@ android {
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProperties.getProperty("spotify.clientId", "")}\"")
         // Must match the redirect URI registered in the Spotify dashboard and the manifest.
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"movefm://callback\"")
+        // Genre lookups. Both are optional: without a Discogs token that source is skipped, and MusicBrainz
+        // asks every app to name a contact (a web page or e-mail address) in its User-Agent.
+        buildConfigField("String", "DISCOGS_TOKEN", "\"${localProperties.getProperty("discogs.token", "")}\"")
+        buildConfigField("String", "MUSICBRAINZ_CONTACT", "\"${localProperties.getProperty("musicbrainz.contact", "")}\"")
     }
 
     buildTypes {
@@ -95,6 +99,7 @@ dependencies {
 
     // Album covers
     implementation(libs.coil.compose)
+    implementation(libs.vico.compose.m3)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

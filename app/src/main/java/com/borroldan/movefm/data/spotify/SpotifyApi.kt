@@ -12,6 +12,7 @@ import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /** The part of the Spotify Web API (https://api.spotify.com/) that the app uses. */
@@ -27,6 +28,14 @@ interface SpotifyWebApi {
     /** 204 (no body) when nothing is playing. Needs the user-read-currently-playing scope. */
     @GET("v1/me/player/currently-playing")
     suspend fun currentlyPlaying(@Header("Authorization") authorization: String): Response<CurrentlyPlayingResponse>
+
+    /** One track; used for its ISRC, which the genre lookup needs. */
+    @GET("v1/tracks/{id}")
+    suspend fun track(@Header("Authorization") authorization: String, @Path("id") id: String): TrackObject
+
+    /** One artist; used for the artist's picture on the statistics page. */
+    @GET("v1/artists/{id}")
+    suspend fun artist(@Header("Authorization") authorization: String, @Path("id") id: String): FullArtistObject
 }
 
 /** The Spotify Accounts service (https://accounts.spotify.com/). */
@@ -75,13 +84,26 @@ data class TrackObject(
     @SerialName("duration_ms") val durationMs: Long? = null,
     val artists: List<ArtistObject> = emptyList(),
     val album: AlbumObject? = null,
+    /** Spotify marks this field deprecated, so it may disappear. */
+    @SerialName("external_ids") val externalIds: ExternalIds? = null,
 )
+
+@Serializable
+data class ExternalIds(val isrc: String? = null)
 
 @Serializable
 data class ArtistObject(val id: String? = null, val name: String)
 
 @Serializable
-data class AlbumObject(val name: String? = null, val images: List<ImageObject> = emptyList())
+data class FullArtistObject(val id: String? = null, val name: String? = null, val images: List<ImageObject> = emptyList())
+
+@Serializable
+data class AlbumObject(
+    val name: String? = null,
+    val images: List<ImageObject> = emptyList(),
+    /** "1997", "1997-05" or "1997-05-21", depending on how precisely Spotify knows it. */
+    @SerialName("release_date") val releaseDate: String? = null,
+)
 
 @Serializable
 data class ImageObject(val url: String, val width: Int? = null, val height: Int? = null)

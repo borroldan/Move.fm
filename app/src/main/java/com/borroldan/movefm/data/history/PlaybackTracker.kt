@@ -23,18 +23,24 @@ class PlaybackTracker(private val thresholdMs: Long = LIVE_THRESHOLD_MS) {
     private var lastProgress = 0L
     private var lastSeenAt = 0L
     private var recorded = false
+    private var wasPlaying = false
+    private var lengthMs: Long? = null
+    private var ended: Pair<Long, Long>? = null
 
     /** Returns the listen to save when this snapshot completes one, otherwise null. */
     fun observe(nowMs: Long, snapshot: CurrentlyPlayingResponse?): Play? {
         val track = snapshot?.item
         val id = track?.id
         if (track == null || id == null || snapshot.type != null && snapshot.type != "track") {
+            endListen(nowMs)
             trackId = null
             return null
         }
         val progress = snapshot.progressMs ?: 0L
         val restarted = progress < RESTART_MS && lastProgress >= RESTART_MS
         if (id != trackId || restarted) {
+            // The next track began [progress] ago; until then the previous one may have played on.
+            endListen(nowMs - progress)
             trackId = id
             startedAt = nowMs - progress
             recorded = false
@@ -46,8 +52,26 @@ class PlaybackTracker(private val thresholdMs: Long = LIVE_THRESHOLD_MS) {
         }
         lastProgress = progress
         lastSeenAt = nowMs
+        wasPlaying = snapshot.isPlaying
+        lengthMs = track.durationMs
         if (recorded || listenedMs < thresholdMs) return null
         recorded = true
         return track.toPlay(startedAt, Play.SOURCE_LIVE)
+    }
+
+    /**
+     * The listen that ended at the last [observe] (another track started, or nothing plays any
+     * more), as its start time and the time it really played; null if none did. Read once.
+     */
+    fun takeEnded(): Pair<Long, Long>? = ended.also { ended = null }
+
+    /** Ends the current listen at [endedBy] at the latest, counting the time since the last snapshot. */
+    private fun endListen(endedBy: Long) {
+        if (trackId != null && recorded) {
+            val left = lengthMs?.let { (it - lastProgress).coerceAtLeast(0L) } ?: 0L
+            val tail = if (wasPlaying) (endedBy - lastSeenAt).coerceIn(0L, left) else 0L
+            ended = startedAt to listenedMs + tail
+        }
+        recorded = false
     }
 }

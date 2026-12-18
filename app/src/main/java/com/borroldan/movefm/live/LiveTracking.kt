@@ -142,12 +142,21 @@ class LiveTrackingService : Service() {
 
     private suspend fun poll() {
         val tracker = PlaybackTracker()
+        // Start times of the listens this device saved; only those get their listened time.
+        val saved = ArrayDeque<Long>()
         while (scope.isActive) {
             val wait = try {
                 val now = System.currentTimeMillis()
                 val snapshot = currentlyPlaying()
                 tracker.observe(now, snapshot)?.let { play ->
-                    if (history.saveLive(play)) Log.i(TAG, "Saved a live listen")
+                    if (history.saveLive(play)) {
+                        Log.i(TAG, "Saved a live listen")
+                        saved.addLast(play.playedAt)
+                        if (saved.size > 10) saved.removeFirst()
+                    }
+                }
+                tracker.takeEnded()?.let { (startedAt, listenedMs) ->
+                    if (startedAt in saved) history.setListened(startedAt, listenedMs)
                 }
                 if (snapshot?.isPlaying == true) PLAYING_POLL_MS else IDLE_POLL_MS
             } catch (e: SpotifyNotConnectedException) {

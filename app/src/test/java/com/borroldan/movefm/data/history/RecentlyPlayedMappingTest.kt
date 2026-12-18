@@ -19,7 +19,7 @@ class RecentlyPlayedMappingTest {
                 "duration_ms": 213000,
                 "popularity": 50,
                 "artists": [{"id": "a1", "name": "Artist One"}, {"id": "a2", "name": "Artist Two"}],
-                "album": {"name": "Album A", "images": [
+                "album": {"name": "Album A", "release_date": "1997-05", "release_date_precision": "month", "images": [
                   {"url": "https://i/640", "width": 640, "height": 640},
                   {"url": "https://i/300", "width": 300, "height": 300},
                   {"url": "https://i/64", "width": 64, "height": 64}
@@ -55,6 +55,7 @@ class RecentlyPlayedMappingTest {
         assertEquals("https://i/64", first.imageUrl)
         assertEquals(213000L, first.durationMs)
         assertEquals(Play.SOURCE_SPOTIFY_API, first.source)
+        assertEquals("1997-05", first.releaseDate)
 
         val local = plays[1]
         assertNull(local.trackId)

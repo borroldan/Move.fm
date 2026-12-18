@@ -16,14 +16,17 @@ Android alkalmazás, amely a felhasználó Spotify-os hallgatási előzményeit 
 | Hallgatási előzmények gyűjtése a háttérben és az Előzmények képernyő | kész, valódi fiókkal részben tesztelve |
 | A szinkronizálás gyakorisága a beállításokban (5 / 15 / 30 / 60 perc, alapértelmezés 30) | kész, próba folyamatban |
 | Korábbi előzmények importálása a Spotify adatletöltéséből (ZIP vagy JSON), az importált lejátszások törlése | kész, az import nyilvános mintafájllal tesztelve |
-| Élő követés: a Spotify éppen szóló számának lekérdezése (lejátszás közben 5 mp-enként, egyébként percenként), 5 mp hallgatás után mentés; alapból bekapcsolva, a beállításokban kikapcsolható | kész, valódi fiókos próba folyamatban |
-| Statisztikák, ajánlások | hiányzik |
+| Élő követés: a Spotify éppen szóló számának lekérdezése (lejátszás közben 5 mp-enként, egyébként percenként), 5 mp hallgatás után mentés; alapból bekapcsolva, a beállításokban kikapcsolható | kész, valódi fiókkal tesztelve (telefon, másik készülék, lezárt képernyő) |
+| Részletes nézet: egy lejátszásra koppintva alulról felcsúszó lap (borító, cím, album, előadók, idő, hossz, megjelenés: az album dátuma, eltérés esetén a zeneszám eredeti éve is, műfajok, megnyitás a Spotifyban) | kész, emulátoron ellenőrizve |
+| Műfajok zeneszámonként (MusicBrainz, Wikidata, Discogs, végül az előadó műfajai), a háttérben minden mentett lejátszáshoz; tárolás a lejátszásnál, havi műfajszámlálók a statisztikákhoz | kész, emulátoron ellenőrizve (Discogs-token nélkül) |
+| Statisztikák: heti, havi és éves nézet, összevetés a saját szokásos hallgatással (az elmúlt három hónap átlaga, évnél az előző év); műfaji változatosság, új előadók és műfajok, a 3 fő előadó részesedése, hallgatási adatok oszlopdiagrammal (a hallgatási idő a ténylegesen lejátszott idő), műfajok aránya és időbeli alakulása (kapcsolóval a műfaj nélküli lejátszások), komfortzóna a teljes eddigi alakulásával és a kezdeti értékkel, toplisták (előadóknál a Spotify előadóképével), hallgatási profil, évtizedek | kész, emulátoron ellenőrizve; a komfortzóna idősorát még nem láttuk hosszabb előzménnyel |
+| Ajánlások | hiányzik |
 
-Ismert hibák és korlátok: a felület még nem végleges; régi Chrome / Android System WebView (pl. 87-es) mellett a Spotify hozzájárulási képernyője üres marad, ilyenkor ezeket frissíteni kell; ha regisztrációkor a profil mentése nem sikerül, a fiókhoz nem tartozik profil; a Spotify fejlesztői módja miatt csak a Spotify fejlesztői felületén felvett felhasználók csatlakozhatnak; a Spotify egyszerre csak az utolsó 50 lejátszást adja vissza, így ha két szinkronizálás között ennél több szám szól, a többlet elvész; az Android a háttérfeladatokat késleltetheti; podcastokat a Spotify nem ad vissza; a Spotify a rövid ideig hallgatott számokat következetlenül veszi fel a listájába; az importált lejátszásokhoz nincs borítókép; az élő követés több energiát használ, halk állandó értesítéssel jár, és újraindítás után csak az alkalmazás megnyitásakor indul; a korábban összekapcsolt fiókokat az élő követéshez egyszer újra össze kell kapcsolni.
+Ismert hibák és korlátok: a felület még nem végleges; régi Chrome / Android System WebView (pl. 87-es) mellett a Spotify hozzájárulási képernyője üres marad, ilyenkor ezeket frissíteni kell; ha regisztrációkor a profil mentése nem sikerül, a fiókhoz nem tartozik profil; a Spotify fejlesztői módja miatt csak a Spotify fejlesztői felületén felvett felhasználók csatlakozhatnak; a Spotify egyszerre csak az utolsó 50 lejátszást adja vissza, így ha két szinkronizálás között ennél több szám szól, a többlet elvész; az Android a háttérfeladatokat késleltetheti; podcastokat a Spotify nem ad vissza; a Spotify a rövid ideig hallgatott számokat következetlenül veszi fel a listájába; az importált lejátszásokhoz nincs borítókép; az élő követés több energiát használ, halk állandó értesítéssel jár, és újraindítás után csak az alkalmazás megnyitásakor indul; a korábban összekapcsolt fiókokat az élő követéshez egyszer újra össze kell kapcsolni; a statisztikák az előadókat név szerint egyeztetik, és a szokásos értékekhez néhány hét előzmény kell; a csak a Spotify listájából ismert lejátszások hallgatási ideje becslés (a két lejátszás közti idő, legfeljebb a szám hossza), és a régebben importált lejátszásoknál nincs hallgatási idő, ezeket újra kell importálni; importált előadókhoz nincs előadókép.
 
 ## Technológiák
 
-Kotlin, Jetpack Compose, MVVM, Hilt, Navigation Compose, DataStore, Firebase Authentication és Realtime Database, Spotify Android auth 5.0.0, Retrofit és OkHttp, kotlinx.serialization, WorkManager, Coil. Minimum Android 8.0 (API 26), cél API 35.
+Kotlin, Jetpack Compose, MVVM, Hilt, Navigation Compose, DataStore, Firebase Authentication és Realtime Database, Spotify Android auth 5.0.0, Retrofit és OkHttp, kotlinx.serialization, WorkManager, Coil, Vico 2.0.3 (diagramok). Minimum Android 8.0 (API 26), cél API 35.
 
 ## Fordítás és futtatás
 
@@ -39,6 +42,9 @@ A tárolóban nincsenek titkos vagy környezetfüggő adatok, ezeket helyben kel
 3. A projekt gyökerében lévő `local.properties` fájlba írd be a kliensazonosítót:
    ```
    spotify.clientId=<a Spotify alkalmazás Client ID-ja>
+   # nem kötelező: a Discogs műfajforráshoz, és a MusicBrainz által kért kapcsolattartási cím
+   discogs.token=<Discogs személyes hozzáférési token>
+   musicbrainz.contact=<weboldal vagy e-mail-cím>
    ```
 
 Fordítás és telepítés:
@@ -55,10 +61,18 @@ gradlew testDebugUnitTest
 gradlew connectedDebugAndroidTest   # futó emulátor vagy csatlakoztatott készülék kell hozzá
 ```
 
-Hibakeresés: az alkalmazás a Spotify-összekapcsolás hibáit `MoveFmSpotify`, a szinkronizálást `MoveFmSync`, az Előzmények képernyő és az import hibáit `MoveFmHistory`, az élő követést `MoveFmLive` címkével naplózza (kódokat és tokeneket nem):
+Próbaadatok: a `tools/fake_history.py` kitalált, a Spotify adatletöltésével azonos formájú előzményt készít (valódi, ismert zeneszámokkal, egyre bővülő műfajokkal), amely az alkalmazás importjával betölthető és egy lépésben törölhető. Az import csak az első szinkronizált lejátszás előtti napokat fogadja el, ezért annak napját kell megadni:
 
 ```
-adb logcat -s MoveFmSpotify MoveFmSync MoveFmHistory MoveFmLive
+python tools/fake_history.py --until 2026-11-20 --weeks 30
+```
+
+Az így készült képernyőképeken jelezni kell, hogy próbaadatot mutatnak.
+
+Hibakeresés: az alkalmazás a Spotify-összekapcsolás hibáit `MoveFmSpotify`, a szinkronizálást `MoveFmSync`, az Előzmények képernyő és az import hibáit `MoveFmHistory`, az élő követést `MoveFmLive`, a műfajkeresést `MoveFmGenres`, a statisztikákat `MoveFmStats` címkével naplózza (kódokat és tokeneket nem):
+
+```
+adb logcat -s MoveFmSpotify MoveFmSync MoveFmHistory MoveFmLive MoveFmGenres MoveFmStats
 ```
 
 ## Dokumentáció

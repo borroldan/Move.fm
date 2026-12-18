@@ -3,6 +3,7 @@ package com.borroldan.movefm.ui.history
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import com.borroldan.movefm.R
+import com.borroldan.movefm.data.genre.GenreResult
+import com.borroldan.movefm.data.genre.GenreTagger
 import com.borroldan.movefm.data.history.HistoryRepository
 import com.borroldan.movefm.data.history.Play
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,7 +73,18 @@ sealed interface HistoryUiState {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HistoryViewModel @Inject constructor(private val history: HistoryRepository) : ViewModel() {
+class HistoryViewModel @Inject constructor(
+    private val history: HistoryRepository,
+    private val genres: GenreTagger,
+) : ViewModel() {
+    suspend fun genresFor(play: Play): GenreResult = genres.genresOf(play)
+
+    /** The album's date and the song's original year, fetched and stored if the listen lacks them. */
+    suspend fun releaseFor(play: Play): Release {
+        val date = history.releaseDateOf(play)
+        return Release(date, genres.originalYearOf(play.copy(releaseDate = date)))
+    }
+
     private val limit = MutableStateFlow(PAGE_SIZE)
 
     val state = limit
@@ -128,16 +144,23 @@ fun HistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
                 if (current.plays.isEmpty()) {
                     CenteredMessage(syncError ?: R.string.history_none_yet)
                 } else {
-                    PlayList(current, syncError, viewModel::loadMore)
+                    PlayList(current, syncError, viewModel::loadMore, viewModel::genresFor, viewModel::releaseFor)
                 }
         }
     }
 }
 
 @Composable
-private fun PlayList(state: HistoryUiState.Loaded, @StringRes syncError: Int?, onLoadMore: () -> Unit) {
+private fun PlayList(
+    state: HistoryUiState.Loaded,
+    @StringRes syncError: Int?,
+    onLoadMore: () -> Unit,
+    loadGenres: suspend (Play) -> GenreResult,
+    loadRelease: suspend (Play) -> Release,
+) {
     val listState = rememberLazyListState()
     val zone = remember { ZoneId.systemDefault() }
+    var selected by remember { mutableStateOf<Play?>(null) }
     val days = remember(state.plays) { state.plays.groupBy { Instant.ofEpochMilli(it.playedAt).atZone(zone).toLocalDate() } }
     val nearEnd by remember {
         derivedStateOf {
@@ -161,9 +184,10 @@ private fun PlayList(state: HistoryUiState.Loaded, @StringRes syncError: Int?, o
         }
         days.forEach { (day, plays) ->
             item(key = "day-$day") { DayHeader(day) }
-            items(plays, key = { it.key }) { PlayRow(it, zone) }
+            items(plays, key = { it.key }) { play -> PlayRow(play, zone) { selected = play } }
         }
     }
+    selected?.let { PlayDetailsSheet(it, zone, loadGenres, loadRelease) { selected = null } }
 }
 
 @Composable
@@ -177,9 +201,9 @@ private fun DayHeader(day: LocalDate) {
 }
 
 @Composable
-private fun PlayRow(play: Play, zone: ZoneId) {
+private fun PlayRow(play: Play, zone: ZoneId, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

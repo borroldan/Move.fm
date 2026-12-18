@@ -1,5 +1,9 @@
 package com.borroldan.movefm.di
 
+import com.borroldan.movefm.data.genre.DiscogsApi
+import com.borroldan.movefm.data.genre.GenreSourcesInterceptor
+import com.borroldan.movefm.data.genre.MusicBrainzApi
+import com.borroldan.movefm.data.genre.WikidataApi
 import com.borroldan.movefm.data.spotify.SpotifyAccountsApi
 import com.borroldan.movefm.data.spotify.SpotifyJson
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
@@ -8,6 +12,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
+import javax.inject.Named
 import javax.inject.Singleton
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -33,6 +38,27 @@ object NetworkModule {
     @Singleton
     fun spotifyAccountsApi(client: OkHttpClient): SpotifyAccountsApi =
         retrofit(client, "https://accounts.spotify.com/").create(SpotifyAccountsApi::class.java)
+
+    /** MusicBrainz, Wikidata and Discogs; only Discogs gets a token, added by the interceptor, never a Spotify one. */
+    @Provides
+    @Singleton
+    @Named("genres")
+    fun genreClient(client: OkHttpClient): OkHttpClient = client.newBuilder().addInterceptor(GenreSourcesInterceptor()).build()
+
+    @Provides
+    @Singleton
+    fun musicBrainzApi(@Named("genres") client: OkHttpClient): MusicBrainzApi =
+        retrofit(client, "https://musicbrainz.org/").create(MusicBrainzApi::class.java)
+
+    @Provides
+    @Singleton
+    fun wikidataApi(@Named("genres") client: OkHttpClient): WikidataApi =
+        retrofit(client, "https://query.wikidata.org/").create(WikidataApi::class.java)
+
+    @Provides
+    @Singleton
+    fun discogsApi(@Named("genres") client: OkHttpClient): DiscogsApi =
+        retrofit(client, "https://api.discogs.com/").create(DiscogsApi::class.java)
 
     private fun retrofit(client: OkHttpClient, baseUrl: String) = Retrofit.Builder()
         .baseUrl(baseUrl)

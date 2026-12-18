@@ -17,7 +17,6 @@
     <string name="dark_mode">Dark mode</string>
     <string name="fill_all_fields">Please fill in all fields</string>
     <string name="home_empty">Recommendations will appear here.</string>
-    <string name="statistics_empty">Statistics appear once there is listening data.</string>
     <string name="profile_unavailable">Profile details could not be loaded.</string>
     <string name="spotify_connect">Connect Spotify</string>
     <string name="spotify_connect_explanation">Move.fm needs your Spotify listening history for this page. Connect your Spotify account to continue.</string>
@@ -67,4 +66,110 @@
     <string name="live_channel_description">Shown while Move.fm tracks what you play on Spotify.</string>
     <string name="live_notification_title">Tracking your Spotify listening</string>
     <string name="live_notification_text">You can turn this off in Move.fm settings.</string>
+    <string name="album_cover">Album cover</string>
+    <string name="detail_played">Played</string>
+    <string name="detail_length">Length</string>
+    <string name="detail_released">Released</string>
+    <string name="released_with_album">%1$s (this album: %2$d)</string>
+    <string name="detail_genres">Genres</string>
+    <string name="open_in_spotify">Open in Spotify</string>
+    <string name="genres_loading">Looking up genres…</string>
+    <string name="genres_unknown">No genre data known for this song.</string>
+    <string name="genres_failed">Couldn\'t look up the genres. Check your connection and open the song again.</string>
+
+    <!-- Statistics -->
+    <string name="stats_week">Week</string>
+    <string name="stats_month">Month</string>
+    <string name="stats_year">Year</string>
+    <string name="stats_previous">Previous period</string>
+    <string name="stats_next">Next period</string>
+    <string name="stats_vs_usual_week">Compared with your usual week: the average of the last 3 months</string>
+    <string name="stats_vs_usual_month">Compared with your usual month: the average of the last 3 months</string>
+    <string name="stats_vs_year">Compared with %1$d</string>
+    <string name="stats_so_far">Counts so far are compared with the same point of earlier periods.</string>
+    <string name="stats_failed">Statistics could not be loaded. Check your connection.</string>
+    <string name="stats_retry">Try again</string>
+    <string name="stats_no_listens">No listens in this period.</string>
+    <string name="stats_usual">usual</string>
+    <string name="stats_delta">%1$s vs %2$s</string>
+    <string name="stats_no_usual">No earlier listening to compare with yet.</string>
+    <string name="stats_this_week">This week</string>
+    <string name="stats_this_month">This month</string>
+    <string name="stats_this_year">This year</string>
+    <string name="stats_your_usual">Your usual</string>
+
+    <string name="stats_exploration">Exploration</string>
+    <string name="stats_variety">Genre variety</string>
+    <string name="stats_variety_caption">effective genres</string>
+    <string name="stats_new_artists">New artists</string>
+    <string name="stats_new_artists_caption">%1$s of listens</string>
+    <string name="stats_new_genres">New genres</string>
+    <string name="stats_new_genres_caption">first time ever</string>
+    <string name="stats_loop_share">Loop share</string>
+    <string name="stats_loop_share_caption">top 3 artists</string>
+    <string name="stats_variety_help">Genre variety shows how widely your listening is spread: an even split between 4 genres scores 4, while mostly one genre scores close to 1. Loop share is the part of your listening that went to your 3 most played artists.</string>
+
+    <string name="stats_listening">Listening</string>
+    <string name="stats_listens">Listens</string>
+    <string name="stats_time">Listening time</string>
+    <string name="stats_artists">Artists</string>
+    <string name="stats_albums">Albums</string>
+    <string name="stats_songs">Songs</string>
+    <string name="stats_hours_minutes">%1$d h %2$d m</string>
+    <string name="stats_minutes">%1$d m</string>
+    <string name="stats_listens_per_day">Listens per day</string>
+    <string name="stats_listens_per_week">Listens per week of the month</string>
+    <string name="stats_listens_per_month">Listens per month</string>
+
+    <string name="stats_genres">Genres</string>
+    <string name="stats_include_no_genre">Include listens without genre data</string>
+    <string name="stats_no_genre_data">No genre data</string>
+    <string name="stats_other_genres">Other</string>
+    <string name="stats_genres_over_time">Over time</string>
+    <string name="stats_genres_tap">Tap the chart to see a period.</string>
+    <string name="stats_no_genre_share">%1$s of listens in this period have no genre data.</string>
+    <plurals name="stats_pending_genres">
+        <item quantity="one">%d listen is still being looked up.</item>
+        <item quantity="other">%d listens are still being looked up.</item>
+    </plurals>
+    <string name="stats_no_genres">No genres known for this period yet.</string>
+
+    <string name="stats_comfort">Comfort zone</string>
+    <string name="stats_outside_core">%1$s of your genre listening was outside your comfort zone</string>
+    <string name="stats_outside_core_usual">Usually %1$s.</string>
+    <string name="stats_core">Core</string>
+    <string name="stats_core_help">in at least half of your recent periods</string>
+    <string name="stats_occasional">Occasional</string>
+    <string name="stats_occasional_help">heard now and then</string>
+    <string name="stats_returning">Returning</string>
+    <string name="stats_returning_help">back after a long break</string>
+    <string name="stats_new">New</string>
+    <string name="stats_new_help">never heard before</string>
+    <string name="stats_comfort_history">Since you started</string>
+    <string name="stats_comfort_since_start">Outside your comfort zone: %1$s at the start, %2$s lately.</string>
+    <string name="stats_versus_start">vs. the start</string>
+    <string name="stats_comfort_unavailable">The comfort zone needs earlier listening to compare with.</string>
+
+    <string name="stats_top">Top</string>
+    <string name="stats_new_badge">NEW</string>
+    <string name="stats_show_more">Show top 10</string>
+    <string name="stats_show_less">Show top 5</string>
+    <plurals name="stats_listens_count">
+        <item quantity="one">%d listen</item>
+        <item quantity="other">%d listens</item>
+    </plurals>
+
+    <string name="stats_profile">Listening profile</string>
+    <string name="stats_axis_variety">Variety</string>
+    <string name="stats_axis_discovery">Discovery</string>
+    <string name="stats_axis_breadth">Breadth</string>
+    <string name="stats_axis_repetition">Repetition</string>
+    <string name="stats_axis_consistency">Consistency</string>
+    <string name="stats_profile_help">Variety: genre spread. Discovery: listens to new artists. Breadth: listening beyond your top 3 artists. Repetition: replays of the same songs. Consistency: days with listening.</string>
+
+    <string name="stats_decades">Music by release decade</string>
+    <string name="stats_decade">%1$ds</string>
+    <string name="stats_before_decade">Before %1$d</string>
+    <string name="stats_unknown_year">%1$s of listens have no known release year.</string>
+    <string name="stats_usual_marker">The thin mark shows your usual share.</string>
 </resources>

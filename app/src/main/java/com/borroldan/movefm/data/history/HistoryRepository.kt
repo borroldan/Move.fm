@@ -3,9 +3,15 @@ package com.borroldan.movefm.data.history
 import android.content.ContentResolver
 import android.net.Uri
 import android.util.Log
+import com.borroldan.movefm.data.genre.countChanges
+import com.borroldan.movefm.data.genre.isSpotifyId
+import com.borroldan.movefm.data.genre.trackKey
 import com.borroldan.movefm.data.spotify.SpotifyAccessTokens
 import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
+import com.borroldan.movefm.data.stats.FirstSeenIndex
+import com.borroldan.movefm.data.stats.STATS_CACHE
+import com.borroldan.movefm.work.GenreTaggingScheduler
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -17,6 +23,7 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +55,7 @@ class HistoryRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val api: SpotifyWebApi,
     private val tokens: SpotifyAccessTokens,
+    private val genreTagging: GenreTaggingScheduler,
 ) {
     // The background job and a pull-to-refresh may run at the same time.
     private val syncMutex = Mutex()
@@ -74,6 +82,7 @@ class HistoryRepository @Inject constructor(
         updates["historySync/lastRunAt"] = ServerValue.TIMESTAMP
         // One multi-path write: the plays and the moved cursor are saved together or not at all.
         withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
+        if (plays.isNotEmpty()) genreTagging.request()
         plays.size
     }
 
@@ -117,7 +126,9 @@ class HistoryRepository @Inject constructor(
                 files++
                 skipped += result.skipped
                 result.plays.chunked(IMPORT_BATCH_SIZE).forEach { batch ->
-                    val updates = batch.associate { "history/${it.key}" to it.toDatabaseValue() }
+                    // Field by field, so that importing the same file again keeps the genres already added.
+                    val updates = HashMap<String, Any?>()
+                    batch.forEach { play -> play.toDatabaseValue().forEach { (field, value) -> updates["history/${play.key}/$field"] = value } }
                     withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
                     imported += batch.size
                     onProgress(imported)
@@ -139,6 +150,12 @@ class HistoryRepository @Inject constructor(
                     }
                 }
             }
+            if (imported > 0) {
+                // Imported listens are older than the ones already tagged: the genre pass starts over.
+                // Older listens arrived: the genre pass starts over, and the saved statistics are counted again.
+                withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(mapOf("genreSync/cursor" to null, STATS_CACHE to null)).await() }
+                genreTagging.request()
+            }
             ImportResult(imported, skipped, files)
         }
 
@@ -155,6 +172,7 @@ class HistoryRepository @Inject constructor(
         }.children.mapNotNull(::readPlay)
         if (nearby.any { isSameLiveListen(it, play) }) return false
         withTimeout(DATABASE_TIMEOUT_MS) { user.child("history/${play.key}").setValue(play.toDatabaseValue()).await() }
+        genreTagging.request()
         return true
     }
 
@@ -179,16 +197,67 @@ class HistoryRepository @Inject constructor(
             .let { q -> firstSynced?.let { q.endBefore(Play.keyOf(it)) } ?: q }
         val imported = withTimeout(DATABASE_TIMEOUT_MS) { query.get().await() }.children
             .filter { it.child("source").getValue(String::class.java) == Play.SOURCE_IMPORT }
-            .mapNotNull { it.key }
-        imported.chunked(IMPORT_BATCH_SIZE).forEach { keys ->
-            val updates = keys.associate { "history/$it" to null }
+            .mapNotNull(::readPlay)
+        imported.chunked(IMPORT_BATCH_SIZE).forEach { batch ->
+            val updates = HashMap<String, Any?>()
+            batch.forEach { play ->
+                updates["history/${play.key}"] = null
+                updates["genreUnknown/${play.key}"] = null
+                // Songs known only by name come from imports alone; their saved genres go with them.
+                val song = trackKey(play.trackId, play.artists.firstOrNull()?.name, play.title)
+                if (!isSpotifyId(song)) updates["trackGenres/$song"] = null
+            }
+            // The genres of the removed listens no longer count; deleted together with the listens.
+            countChanges(batch.mapNotNull { play -> play.genres?.let { play.playedAt to it } }, sign = -1)
+                .forEach { (path, n) -> updates[path] = ServerValue.increment(n) }
             withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
         }
+        if (imported.isNotEmpty()) {
+            // First listens may have been imported ones: the genre pass rebuilds the index from the
+            // beginning, and the saved statistics are counted again.
+            val reset = mapOf(FirstSeenIndex.PATH to null, "genreSync/cursor" to null, STATS_CACHE to null)
+            withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(reset).await() }
+            genreTagging.request()
+        }
+        Log.i(TAG, "Removed ${imported.size} imported listens")
         imported.size
     }
 
     private fun isZip(resolver: ContentResolver, uri: Uri): Boolean =
         resolver.getType(uri)?.contains("zip") == true || uri.lastPathSegment?.endsWith(".zip", ignoreCase = true) == true
+
+    /**
+     * The listen's release date: the stored one, or for older listens one fetched from Spotify and
+     * stored. Null if it is unknown, e.g. for imported listens, which have no Spotify track.
+     */
+    suspend fun releaseDateOf(play: Play): String? {
+        play.releaseDate?.let { return it }
+        val trackId = play.trackId ?: return null
+        return try {
+            val date = withAccessToken { token -> api.track("Bearer $token", trackId) }.album?.releaseDate
+                ?.takeIf { releaseYear(it) != null } ?: return null
+            val node = userNode().child("history/${play.key}")
+            // Only for a listen that still exists, so a deleted one does not come back as a stub.
+            if (withTimeout(DATABASE_TIMEOUT_MS) { node.child("title").get().await() }.exists()) {
+                withTimeout(DATABASE_TIMEOUT_MS) { node.child("releaseDate").setValue(date).await() }
+            }
+            date
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only a detail of the details view: show nothing rather than an error.
+            Log.w(TAG, "Release date lookup failed", e)
+            null
+        }
+    }
+
+    /** Records how long a live listen really played, once its track has ended; only if the listen still exists. */
+    suspend fun setListened(playedAt: Long, listenedMs: Long) {
+        val node = userNode().child("history/${Play.keyOf(playedAt)}")
+        if (withTimeout(DATABASE_TIMEOUT_MS) { node.child("title").get().await() }.exists()) {
+            withTimeout(DATABASE_TIMEOUT_MS) { node.child("listenedMs").setValue(listenedMs).await() }
+        }
+    }
 
     /** On 401 the access token may have been revoked early: refresh once and try again. */
     private suspend fun <T> withAccessToken(call: suspend (String) -> T): T = try {
@@ -201,22 +270,29 @@ class HistoryRepository @Inject constructor(
     private fun userNode() = FirebaseDatabase.getInstance().getReference("Users")
         .child(auth.currentUser?.uid ?: throw SpotifyNotConnectedException("not logged in"))
 
-    private fun readPlay(snapshot: DataSnapshot): Play? {
-        val playedAt = snapshot.child("playedAt").getValue(Long::class.java) ?: snapshot.key?.toLongOrNull() ?: return null
-        val title = snapshot.child("title").getValue(String::class.java) ?: return null
-        return Play(
-            playedAt = playedAt,
-            title = title,
-            artists = snapshot.child("artists").children.mapNotNull { artist ->
-                artist.child("name").getValue(String::class.java)?.let { ArtistRef(artist.child("id").getValue(String::class.java), it) }
-            },
-            trackId = snapshot.child("trackId").getValue(String::class.java),
-            album = snapshot.child("album").getValue(String::class.java),
-            imageUrl = snapshot.child("imageUrl").getValue(String::class.java),
-            durationMs = snapshot.child("durationMs").getValue(Long::class.java),
-            source = snapshot.child("source").getValue(String::class.java) ?: Play.SOURCE_SPOTIFY_API,
-        )
-    }
+}
+
+/** A listen as stored in the database, or null if the entry is incomplete. */
+internal fun readPlay(snapshot: DataSnapshot): Play? {
+    val playedAt = snapshot.child("playedAt").getValue(Long::class.java) ?: snapshot.key?.toLongOrNull() ?: return null
+    val title = snapshot.child("title").getValue(String::class.java) ?: return null
+    return Play(
+        playedAt = playedAt,
+        title = title,
+        artists = snapshot.child("artists").children.mapNotNull { artist ->
+            artist.child("name").getValue(String::class.java)?.let { ArtistRef(artist.child("id").getValue(String::class.java), it) }
+        },
+        trackId = snapshot.child("trackId").getValue(String::class.java),
+        album = snapshot.child("album").getValue(String::class.java),
+        imageUrl = snapshot.child("imageUrl").getValue(String::class.java),
+        durationMs = snapshot.child("durationMs").getValue(Long::class.java),
+        source = snapshot.child("source").getValue(String::class.java) ?: Play.SOURCE_SPOTIFY_API,
+        coverUrl = snapshot.child("coverUrl").getValue(String::class.java),
+        releaseDate = snapshot.child("releaseDate").getValue(String::class.java),
+        originalYear = snapshot.child("originalYear").getValue(Int::class.java),
+        listenedMs = snapshot.child("listenedMs").getValue(Long::class.java),
+        genres = if (snapshot.hasChild("genresAt")) snapshot.child("genres").children.mapNotNull { it.getValue(String::class.java) } else null,
+    )
 }
 
 private class NonClosingInputStream(private val input: InputStream) : InputStream() {
