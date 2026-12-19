@@ -42,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import com.borroldan.movefm.R
 import com.borroldan.movefm.data.home.DiscoveryClock
 import com.borroldan.movefm.data.home.HomeRepository
+import com.borroldan.movefm.work.DailyReminder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ private val SHIFTS = listOf(1 to R.string.dev_plus_one, 7 to R.string.dev_plus_w
 class DeveloperViewModel @Inject constructor(
     private val clock: DiscoveryClock,
     private val home: HomeRepository,
+    private val reminder: DailyReminder,
 ) : ViewModel() {
     val offsetDays = clock.offsetDays
 
@@ -63,6 +65,9 @@ class DeveloperViewModel @Inject constructor(
     fun shift(days: Int) = clock.shift(days)
 
     fun realDate() = clock.reset()
+
+    /** Shows the daily reminder now, even if the Home page was seen today. */
+    fun sendReminder() = reminder.sendNow()
 
     fun deleteHomeData(onDone: () -> Unit) {
         viewModelScope.launch {
@@ -126,6 +131,7 @@ fun DeveloperSettings(viewModel: DeveloperViewModel = hiltViewModel()) {
                     SHIFTS.forEach { (days, label) -> OutlinedButton(onClick = { viewModel.shift(days) }) { Text(stringResource(label)) } }
                     OutlinedButton(onClick = viewModel::realDate, enabled = offset != 0) { Text(stringResource(R.string.dev_real_date)) }
                 }
+                OutlinedButton(onClick = viewModel::sendReminder) { Text(stringResource(R.string.dev_send_reminder)) }
                 OutlinedButton(onClick = { confirming = true }) { Text(stringResource(R.string.dev_delete)) }
             }
         }

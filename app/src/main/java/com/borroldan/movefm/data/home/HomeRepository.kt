@@ -4,6 +4,7 @@ import android.util.Log
 import com.borroldan.movefm.data.genre.LbArtistIds
 import com.borroldan.movefm.data.genre.ListenBrainzApi
 import com.borroldan.movefm.data.genre.WikidataApi
+import com.borroldan.movefm.data.genre.WikipediaApi
 import com.borroldan.movefm.data.history.readPlay
 import com.borroldan.movefm.data.history.thumbnail
 import com.borroldan.movefm.data.spotify.ArtistObject
@@ -28,11 +29,15 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -55,6 +60,10 @@ private const val GENRE_ATTEMPTS = 6
 
 /** Artists of a genre tried for the featured artist, and for the albums. */
 private const val ARTIST_ATTEMPTS = 4
+
+/** The explorer shows this many artists of a genre, trying at most so many to find them on Spotify. */
+private const val EXPLORE_ARTISTS = 3
+private const val EXPLORE_ARTIST_ATTEMPTS = 6
 private const val ALBUM_ARTIST_ATTEMPTS = 8
 const val ALBUMS = 3
 
@@ -101,6 +110,33 @@ enum class PickStatus {
     UNREACHABLE,
 }
 
+/** What came of asking for another genre today. */
+enum class SwapResult { SWAPPED, NOTHING_ELSE, NOT_ALLOWED }
+
+/** A page of past picks with recommendations, newest first; [more] if older ones may exist. */
+data class PastPicks(val picks: List<DailyPick>, val more: Boolean)
+
+/** One genre of the explorer: [items] are its Wikidata items, [artists] how many artists Wikidata lists with it. */
+data class ExploreGenre(
+    val name: String,
+    val path: List<String>,
+    val distance: Double,
+    val artists: Int,
+    val items: List<String>,
+    /** Listens of the last weeks, for a genre the user knows that fills up a band (see [withLeastPlayedPerBand]). */
+    val playedLately: Int? = null,
+)
+
+/** The genres around the user's zone at the [level] of today's pick, nearest first. */
+data class GenreMap(val level: Double, val genres: List<ExploreGenre>, val heardArtists: Set<String>)
+
+/**
+ * What the explorer shows of one genre: [about] it (the first paragraph of its English Wikipedia
+ * article, whose address is [wikipedia], or else Wikidata's one-line description), a few artists the
+ * user has not heard, and a playlist.
+ */
+data class GenreDetails(val about: String?, val wikipedia: String?, val artists: List<Suggestion>, val playlist: Suggestion?)
+
 /** One day's recommendations, saved under discovery/picks/{day}. */
 data class DailyPick(
     val day: LocalDate,
@@ -127,8 +163,24 @@ data class DailyPick(
     val exploredInGap: Boolean? = null,
     /** What of the pick was listened to, counted like [listens]. */
     val listened: PickListened = PickListened(),
+    /** The genre first picked for the day, if the user asked for another one instead. */
+    val swappedFrom: String? = null,
+    /** The day's first pick while it is swapped, so that the user can go back to it. */
+    val previous: DailyPick? = null,
+    /** The genre swapped to, if the user went back to the first pick. */
+    val revertedFrom: String? = null,
+    /** Songs of newly found far genres the user played themselves (see [ownExploring]). */
+    val ownExploring: Int = 0,
+    /** Listens of the genre in the last weeks, if it was offered because the user had heard nearly everything near their level. */
+    val playedLately: Int? = null,
 ) {
-    fun outcome() = PickOutcome(day, feedback, listens, exploredInGap)
+    fun outcome() = PickOutcome(day, feedback, listens, exploredInGap, listened.genre, ownExploring)
+
+    /** Whether the user may still ask for another genre today: once a day, and only before rating. */
+    fun canSwap(): Boolean = status == PickStatus.READY && feedback == null && swappedFrom == null && revertedFrom == null
+
+    /** Whether the user may go back to the day's first pick: after a swap, before rating. */
+    fun canRevert(): Boolean = status == PickStatus.READY && feedback == null && previous != null
 
     /** Rated, or anything of it listened to. */
     fun tried(weekArtists: Set<String>): Boolean =
@@ -146,6 +198,7 @@ class HomeRepository @Inject constructor(
     private val stats: StatsRepository,
     private val graphs: GenreGraphStore,
     private val wikidata: WikidataApi,
+    private val wikipedia: WikipediaApi,
     private val listenBrainz: ListenBrainzApi,
     private val spotify: SpotifyWebApi,
     private val tokens: SpotifyAccessTokens,
@@ -184,7 +237,7 @@ class HomeRepository @Inject constructor(
      * creation until the next pick (at most [COUNTED_DAYS] days), and stores it with the pick where
      * it changed. Reads only the listens since the oldest of these picks.
      */
-    suspend fun updateListened(zone: ZoneId = ZoneId.systemDefault()) = withContext(Dispatchers.IO) {
+    suspend fun updateListened(zone: ZoneId = ZoneId.systemDefault(), data: StatsData? = null) = withContext(Dispatchers.IO) {
         val user = userNode()
         val today = clock.today(zone)
         val picks = read(user.child("${node()}/picks").orderByKey().startAt(today.minusDays(COUNTED_DAYS).toString()).endAt(today.toString()))
@@ -192,6 +245,8 @@ class HomeRepository @Inject constructor(
         if (picks.isEmpty()) return@withContext
         val graph = graphs.get()
         val plays = read(user.child("history").orderByKey().startAt(picks.minOf { it.createdAt }.toString())).children.mapNotNull(::readPlay)
+        // Exploring on one's own needs the usual genres, so it is counted only when the statistics are at hand.
+        val distances = data?.let { usualGenres(it).mapNotNull(graph::find).toSet() }?.takeIf { it.isNotEmpty() }?.let(graph::distances)
         val updates = HashMap<String, Any?>()
         for ((i, pick) in picks.withIndex()) {
             val until = minOf(picks.getOrNull(i + 1)?.createdAt ?: Long.MAX_VALUE, pick.createdAt + COUNTED_DAYS * DAY_MS)
@@ -202,6 +257,11 @@ class HomeRepository @Inject constructor(
             }
             if (listened != pick.listened) updates["${node()}/picks/${pick.day}/listened"] = listened.toMap()
             if (listens != pick.listens) updates["${node()}/picks/${pick.day}/listens"] = listens
+            val level = pick.level
+            if (data != null && distances != null && level != null) {
+                val own = ownExploring(plays, pick.createdAt, until, level, data.firstGenres::get) { g -> graph.find(g)?.let { distances[it] } }
+                if (own != pick.ownExploring) updates["${node()}/picks/${pick.day}/ownExploring"] = own
+            }
         }
         if (updates.isNotEmpty()) withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
     }
@@ -236,11 +296,11 @@ class HomeRepository @Inject constructor(
         // A day without known genres is tried again when the app is next opened: the genres may be known by then.
         if (existing != null && (existing.status == PickStatus.READY || (!again && existing.status != PickStatus.NO_GENRES))) return@withContext
         val started = System.currentTimeMillis()
-        // The listens decide the implicit ratings of the earlier picks, so they are counted first.
-        updateListened(zone)
-        val history = read(picks.orderByKey().endBefore(today.toString())).children.mapNotNull(::pickFrom)
         // Listening is real: with the developer tools' later date, the statistics are this week's.
         val data = stats.load(StatsPeriod.containing(PeriodKind.WEEK, minOf(today, LocalDate.now(zone))), zone)
+        // The listens decide the implicit ratings of the earlier picks, so they are counted first.
+        updateListened(zone, data)
+        val history = read(picks.orderByKey().endBefore(today.toString())).children.mapNotNull(::pickFrom)
         val explored = history.lastOrNull()?.let { last ->
             if (ChronoUnit.DAYS.between(last.day, today) > GRACE_DAYS) exploredSince(data, last.day, today) else null
         }
@@ -255,8 +315,189 @@ class HomeRepository @Inject constructor(
         Log.i(TAG, "Pick for $today: ${pick.status} ${pick.genre} at level ${"%.2f".format(level)} (start ${"%.2f".format(start)}) in ${System.currentTimeMillis() - started} ms")
     }
 
+    /**
+     * Replaces today's pick with another genre at the same level, once a day and only before it is
+     * rated. Not a rating: the level stays, and the first genre is only kept off later picks like
+     * any offered genre. Keeps today's pick if no other genre could be prepared; throws if a source
+     * could not be reached.
+     */
+    suspend fun swap(zone: ZoneId = ZoneId.systemDefault()): SwapResult = withContext(Dispatchers.IO) {
+        val picks = userNode().child("${node()}/picks")
+        val today = clock.today(zone)
+        val existing = pickFrom(read(picks.child(today.toString())))
+        val level = existing?.level
+        if (existing == null || level == null || !existing.canSwap()) return@withContext SwapResult.NOT_ALLOWED
+        val history = read(picks.orderByKey().endBefore(today.toString())).children.mapNotNull(::pickFrom)
+        val data = stats.load(StatsPeriod.containing(PeriodKind.WEEK, minOf(today, LocalDate.now(zone))), zone)
+        // Another seed than the day's first pick, so the genres are drawn in another order.
+        val random = Random(today.toEpochDay() * 31 + (auth.currentUser?.uid?.hashCode() ?: 0) + 1)
+        val found = choose(data, history, today, level, random, setOfNotNull(existing.genre))
+        if (found.status != PickStatus.READY) return@withContext SwapResult.NOTHING_ELSE
+        val pick = found.copy(
+            createdAt = System.currentTimeMillis(),
+            rediscover = existing.rediscover,
+            exploredInGap = existing.exploredInGap,
+            startLevel = existing.startLevel,
+            swappedFrom = existing.genre,
+            previous = existing,
+        )
+        withTimeout(DATABASE_TIMEOUT_MS) { picks.child(today.toString()).setValue(pick.toMap()).await() }
+        Log.i(TAG, "Pick for $today swapped: ${existing.genre} -> ${pick.genre}")
+        SwapResult.SWAPPED
+    }
+
+    /**
+     * Goes back to the day's first pick after a swap, before rating. The genre swapped to is kept
+     * off later picks like any offered genre, and no other swap is offered that day.
+     */
+    suspend fun revert(zone: ZoneId = ZoneId.systemDefault()): Boolean = withContext(Dispatchers.IO) {
+        val node = userNode().child("${node()}/picks/${clock.today(zone)}")
+        val existing = pickFrom(read(node))
+        val first = existing?.previous
+        if (existing == null || first == null || !existing.canRevert()) return@withContext false
+        val pick = first.copy(revertedFrom = existing.genre, swappedFrom = null, previous = null)
+        withTimeout(DATABASE_TIMEOUT_MS) { node.setValue(pick.toMap()).await() }
+        Log.i(TAG, "Pick for ${existing.day} reverted: ${existing.genre} -> ${pick.genre}")
+        true
+    }
+
+    /** Today's pick, read once; null if there is none yet. */
+    suspend fun todayPick(zone: ZoneId = ZoneId.systemDefault()): DailyPick? = withContext(Dispatchers.IO) {
+        pickFrom(read(userNode().child("${node()}/picks/${clock.today(zone)}")))
+    }
+
+    /** The last [count] days with a pick before today; those that recommended something, newest first. */
+    suspend fun pastPicks(count: Int, zone: ZoneId = ZoneId.systemDefault()): PastPicks = withContext(Dispatchers.IO) {
+        val today = clock.today(zone)
+        val loaded = read(userNode().child("${node()}/picks").orderByKey().endBefore(today.toString()).limitToLast(count)).children.toList()
+        PastPicks(loaded.mapNotNull(::pickFrom).filter { it.status == PickStatus.READY }.reversed(), more = loaded.size == count)
+    }
+
+    /**
+     * The genres the explorer shows around the level of today's pick: those the daily pick could
+     * choose from, without the user's known and disliked genres, up to [EXPLORE_REACH] beyond it.
+     */
+    suspend fun explore(zone: ZoneId = ZoneId.systemDefault()): GenreMap = withContext(Dispatchers.IO) {
+        val today = clock.today(zone)
+        val picks = read(userNode().child("${node()}/picks").orderByKey().endAt(today.toString())).children.mapNotNull(::pickFrom)
+        val level = picks.lastOrNull()?.level ?: BASELINE_LEVEL
+        // The home page and the explorer both show it: made once per day and level.
+        val key = "${node()}/$today/$level/${picks.count { it.feedback == Feedback.DISLIKE }}"
+        explored?.let { (k, map) -> if (k == key) return@withContext map }
+        val data = stats.load(StatsPeriod.containing(PeriodKind.WEEK, minOf(today, LocalDate.now(zone))), zone)
+        val heard = data.firstArtists.keys
+        val graph = graphs.get()
+        val sources = usualGenres(data).mapNotNull(graph::find).toSet()
+        if (sources.isEmpty()) return@withContext GenreMap(level, emptyList(), heard)
+        val distances = graph.distances(sources)
+        val never = sources + picks.filter { it.feedback == Feedback.DISLIKE }.mapNotNull { it.genre?.let(graph::find) }
+        val known = knownGenres(data).mapNotNull(graph::find).toSet()
+        val plays = genrePlays(graph, data)
+        val (shown, familiar) = withLeastPlayedPerBand(
+            distances,
+            level,
+            unheard = explorable(graph, distances, level, never + known),
+            familiar = explorable(graph, distances, level, never).filter { it in known },
+        ) { plays[it] ?: 0.0 }
+        val genres = shown.map { g ->
+            val lately = plays[g]?.takeIf { g in familiar }?.toInt()
+            ExploreGenre(graph.names[g], distances.path(g).map { graph.names[it] }, distances[g], graph.artistCounts[g], graph.items[g], lately)
+        }
+        GenreMap(level, genres, heard).also { explored = key to it }
+    }
+
+    @Volatile
+    private var explored: Pair<String, GenreMap>? = null
+
+    /**
+     * What a genre is, and a few of its artists the user has not heard, from the middle of its
+     * popularity range like the daily pick's, with a playlist. Kept for the rest of the session, as
+     * it takes a few seconds to load.
+     */
+    suspend fun genreDetails(genre: ExploreGenre, heard: Set<String>): GenreDetails {
+        details[genre.name]?.let { return it }
+        val started = System.currentTimeMillis()
+        return withContext(Dispatchers.IO) {
+            coroutineScope {
+                val about = async { optional("description") { describe(genre.items) } }
+                val playlist = async { optional("playlist") { playlist(genre.name) } }
+                val artists = async { exploreArtists(genre, heard) }
+                GenreDetails(about.await()?.first, about.await()?.second, artists.await(), playlist.await())
+            }
+        }.also {
+            details[genre.name] = it
+            Log.i(TAG, "Explorer details of ${genre.name}: ${it.artists.size} artists in ${System.currentTimeMillis() - started} ms")
+        }
+    }
+
+    private val details = ConcurrentHashMap<String, GenreDetails>()
+
+    private suspend fun <T> optional(what: String, load: suspend () -> T?): T? = try {
+        load()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "No $what for the explorer", e)
+        null
+    }
+
+    private suspend fun exploreArtists(genre: ExploreGenre, heard: Set<String>): List<Suggestion> {
+        val own = genreArtists(genre.items)
+        val known = own.values.chunked(POPULARITY_BATCH).flatMap { batch ->
+            listenBrainz.artistPopularity(LbArtistIds(batch.map { it.mbid }))
+                .mapNotNull { p -> own[p.mbid]?.copy(listeners = p.listeners ?: 0) }
+        }.filter { it.listeners > 0 }
+        val isHeard = { name: String -> nameKey(name) in heard }
+        // Small genres have no middle to speak of: then any unheard artist will do.
+        val band = if (known.size >= MIN_KNOWN_ARTISTS) middleBand(known, isHeard) else known.filterNot { isHeard(it.name) }
+        val found = ArrayList<Suggestion>()
+        // A few at a time, side by side: most artists are found at the first try.
+        for (batch in band.shuffled(Random(genre.name.hashCode())).take(EXPLORE_ARTIST_ATTEMPTS).chunked(EXPLORE_ARTISTS)) {
+            if (found.size >= EXPLORE_ARTISTS) break
+            val onSpotify = coroutineScope { batch.map { c -> async { spotifyArtist(c)?.let { c to it } } }.awaitAll() }
+            for ((candidate, artist) in onSpotify.filterNotNull()) {
+                val url = "https://open.spotify.com/artist/${artist.id}"
+                if (found.size < EXPLORE_ARTISTS && found.none { it.url == url }) {
+                    found += Suggestion(artist.name ?: candidate.name, image = thumbnail(artist.images), url = url, listeners = candidate.listeners)
+                }
+            }
+        }
+        return found
+    }
+
+    /**
+     * What the genre is, with the address of the text's Wikipedia article if it came from there: the
+     * article's first paragraph, or if the genre has no English article, Wikidata's one-line
+     * description (often only "music genre", so Wikipedia comes first).
+     */
+    private suspend fun describe(items: List<String>): Pair<String, String?>? {
+        val values = items.filter { WIKIDATA_ITEM.matches(it) }.joinToString(" ") { "wd:$it" }
+        if (values.isEmpty()) return null
+        val query = """SELECT ?d ?title WHERE {
+            |  VALUES ?g { $values }
+            |  OPTIONAL { ?g schema:description ?d . FILTER(LANG(?d) = "en") }
+            |  OPTIONAL { ?article schema:about ?g ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?title }
+            |} LIMIT 10""".trimMargin()
+        val rows = wikidata.query(query).results.bindings
+        rows.firstNotNullOfOrNull { it["title"]?.value }?.let { title ->
+            val summary = optional("Wikipedia summary") { wikipedia.summary(title.replace(' ', '_')) }
+            val text = summary?.extract?.trim()
+            if (summary?.type == "standard" && !text.isNullOrEmpty()) {
+                return text to (summary.urls?.mobile?.page ?: "https://en.wikipedia.org/wiki/${title.replace(' ', '_')}")
+            }
+        }
+        return rows.firstNotNullOfOrNull { it["d"]?.value }?.let { it.replaceFirstChar { c -> c.uppercase() } to null }
+    }
+
     /** Genres the user knows: listened to at least a few times in the last 13 weeks. */
     private fun knownGenres(data: StatsData): Set<String> = genreTotals(data).filterValues { it >= KNOWN_GENRE_LISTENS }.keys
+
+    /** Genre listens of the last 13 weeks and this week, by genre on the map. */
+    private fun genrePlays(graph: GenreGraph, data: StatsData): Map<Int, Double> {
+        val plays = HashMap<Int, Double>()
+        genreTotals(data).forEach { (name, count) -> graph.find(name)?.let { plays.merge(it, count, Double::plus) } }
+        return plays
+    }
 
     /** Genre listens of the last 13 weeks and this week. */
     private fun genreTotals(data: StatsData): Map<String, Double> {
@@ -281,15 +522,23 @@ class HomeRepository @Inject constructor(
         return personalStart(genreTotals(data)) { genre -> graph.find(genre)?.let { distances[it] } }
     }
 
-    private suspend fun choose(data: StatsData, history: List<DailyPick>, today: LocalDate, level: Double, random: Random): DailyPick {
+    private suspend fun choose(
+        data: StatsData,
+        history: List<DailyPick>,
+        today: LocalDate,
+        level: Double,
+        random: Random,
+        alsoExcluded: Set<String> = emptySet(),
+    ): DailyPick {
         val empty = DailyPick(today, PickStatus.NO_GENRES, 0L, level = level)
         val graph = graphs.get()
         val sources = usualGenres(data).mapNotNull(graph::find).toSet()
         if (sources.isEmpty()) return empty
         val distances = graph.distances(sources)
-        val excluded = sources + knownGenres(data).mapNotNull(graph::find) +
-            history.filter { it.day >= today.minusDays(REPEAT_DAYS) || it.feedback == Feedback.DISLIKE }.mapNotNull { it.genre?.let(graph::find) }
-        val candidates = genreCandidates(graph, distances, level, excluded).toMutableList()
+        val never = sources + (shownGenres(history, today, REPEAT_DAYS) + alsoExcluded).mapNotNull(graph::find)
+        val plays = genrePlays(graph, data)
+        val unheard = genreCandidates(graph, distances, level, never + knownGenres(data).mapNotNull(graph::find))
+        val candidates = withLeastPlayed(graph, distances, level, unheard, never) { plays[it] ?: 0.0 }.toMutableList()
         val heard = { name: String -> nameKey(name) in data.firstArtists }
         var unreachable: Exception? = null
         repeat(GENRE_ATTEMPTS) {
@@ -310,6 +559,7 @@ class HomeRepository @Inject constructor(
                 genre = graph.names[genre],
                 path = distances.path(genre).map { graph.names[it] },
                 distance = distances[genre],
+                playedLately = plays[genre]?.takeIf { genre !in unheard }?.toInt(),
             )
         }
         // Nothing found because a source could not be reached: worth trying again soon.
@@ -502,6 +752,11 @@ internal fun DailyPick.toMap(): Map<String, Any?> = mapOf(
     "listens" to listens,
     "exploredInGap" to exploredInGap,
     "listened" to listened.toMap(),
+    "swappedFrom" to swappedFrom,
+    "previous" to previous?.toMap(),
+    "revertedFrom" to revertedFrom,
+    "ownExploring" to ownExploring,
+    "playedLately" to playedLately,
 )
 
 private fun DataSnapshot.text(name: String): String? = child(name).getValue(String::class.java)
@@ -518,8 +773,10 @@ private fun forgottenFrom(s: DataSnapshot): Forgotten? {
     return Forgotten(name, s.number("listens")?.toInt() ?: 0, s.text("lastMonth").orEmpty(), s.text("image"), s.text("artistId"), s.text("album"))
 }
 
-internal fun pickFrom(s: DataSnapshot): DailyPick? {
-    val day = s.key?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+internal fun pickFrom(s: DataSnapshot): DailyPick? =
+    s.key?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { pickFrom(s, it) }
+
+private fun pickFrom(s: DataSnapshot, day: LocalDate): DailyPick? {
     val status = s.text("status")?.let { runCatching { PickStatus.valueOf(it) }.getOrNull() } ?: return null
     return DailyPick(
         day = day,
@@ -545,6 +802,11 @@ internal fun pickFrom(s: DataSnapshot): DailyPick? {
                 albums = l.child("albums").children.map { (it.value as? Number)?.toInt() ?: 0 },
             )
         },
+        swappedFrom = s.text("swappedFrom"),
+        previous = s.child("previous").takeIf { it.exists() }?.let { pickFrom(it, day) },
+        revertedFrom = s.text("revertedFrom"),
+        ownExploring = s.number("ownExploring")?.toInt() ?: 0,
+        playedLately = s.number("playedLately")?.toInt(),
     )
 }
 

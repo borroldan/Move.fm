@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.borroldan.movefm.data.home.DailyPick
 import com.borroldan.movefm.data.home.DiscoveryClock
 import com.borroldan.movefm.data.home.Feedback
+import com.borroldan.movefm.data.home.GenreMap
 import com.borroldan.movefm.data.home.GoalOption
 import com.borroldan.movefm.data.home.GoalProgress
 import com.borroldan.movefm.data.home.HomeRepository
 import com.borroldan.movefm.data.home.PickStatus
+import com.borroldan.movefm.data.home.SwapResult
 import com.borroldan.movefm.data.home.WeekGoals
 import com.borroldan.movefm.data.home.WeekValues
 import com.borroldan.movefm.data.home.goalOptions
@@ -23,6 +25,7 @@ import com.borroldan.movefm.data.stats.StatsRepository
 import com.borroldan.movefm.data.stats.buildReport
 import com.borroldan.movefm.data.stats.metrics
 import com.borroldan.movefm.work.DailyPickScheduler
+import com.borroldan.movefm.work.DailyReminder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -34,9 +37,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -48,6 +53,9 @@ private const val STALE_MS = 5 * 60 * 1000L
 
 /** Days of picks loaded for the goals and the liked share. */
 private const val PICK_DAYS = 42L
+
+/** Past picks are loaded this many days at a time. */
+private const val PAST_PAGE = 30
 
 /** The liked share is shown over this many rated picks. */
 private const val RATED_SHOWN = 10
@@ -61,6 +69,27 @@ sealed interface PickState {
     data class Shown(val pick: DailyPick) : PickState
     data object Failed : PickState
 }
+
+/** Asking for another genre: [running] while it is being found; [problem] if it could not be swapped. */
+data class SwapState(val running: Boolean = false, val problem: SwapProblem? = null)
+
+enum class SwapProblem { NOTHING_ELSE, UNREACHABLE }
+
+/** The explorer's preview on the home page. */
+sealed interface NearbyState {
+    data object Loading : NearbyState
+    data object Failed : NearbyState
+    data class Ready(val map: GenreMap) : NearbyState
+}
+
+/** The past picks sheet: [days] is how many days were asked for, [more] if older ones may exist. */
+data class PastPicksState(
+    val picks: List<DailyPick> = emptyList(),
+    val days: Int = 0,
+    val more: Boolean = true,
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+)
 
 /** How the recent picks went: [liked] of the last [rated] picks with a result were liked. */
 data class PickRecord(val liked: Int, val rated: Int)
@@ -86,6 +115,7 @@ class HomeViewModel @Inject constructor(
     private val stats: StatsRepository,
     private val scheduler: DailyPickScheduler,
     private val clock: DiscoveryClock,
+    private val reminder: DailyReminder,
 ) : ViewModel() {
     private val zone = ZoneId.systemDefault()
     private val today = MutableStateFlow(clock.today(zone))
@@ -97,6 +127,12 @@ class HomeViewModel @Inject constructor(
     private val weekData = MutableStateFlow<WeekData?>(null)
     private val _weekFailed = MutableStateFlow(false)
     val weekFailed: StateFlow<Boolean> = _weekFailed
+    private val _swap = MutableStateFlow(SwapState())
+    val swap: StateFlow<SwapState> = _swap
+    private val _pastPicks = MutableStateFlow<PastPicksState?>(null)
+
+    /** Null while the past picks sheet is closed. */
+    val pastPicks: StateFlow<PastPicksState?> = _pastPicks
 
     val pick: StateFlow<PickState> = today.flatMapLatest { day ->
         home.pick(day).onEach { if (it == null) scheduler.request() }
@@ -106,6 +142,18 @@ class HomeViewModel @Inject constructor(
                 emit(PickState.Failed)
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PickState.Loading)
+
+    /** The genres around the level of the day's pick, loaded again when the level changes. */
+    val nearby: StateFlow<NearbyState> = pick.map { (it as? PickState.Shown)?.pick?.level }.distinctUntilChanged().mapLatest {
+        try {
+            NearbyState.Ready(home.explore(zone))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Nearby genres not loaded", e)
+            NearbyState.Failed
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NearbyState.Loading)
 
     val record: StateFlow<PickRecord?> = weekData.map { week ->
         val rated = week?.picks.orEmpty().filter { it.day < today.value }.mapNotNull { it.outcome().result() }.takeLast(RATED_SHOWN)
@@ -127,18 +175,20 @@ class HomeViewModel @Inject constructor(
      * recent picks is counted, and the week's numbers are refreshed now and then.
      */
     fun onShown() {
+        reminder.homeShown()
         val now = clock.today(zone)
         if (now != today.value) {
             today.value = now
             weekData.value = null
             listenedAt = 0L
+            _swap.value = SwapState()
         }
         val loaded = weekData.value
         if (loaded == null || System.currentTimeMillis() - loaded.loadedAt > STALE_MS) loadWeek()
         if (System.currentTimeMillis() - listenedAt > LISTENED_EVERY_MS) {
             listenedAt = System.currentTimeMillis()
             viewModelScope.launch {
-                runCatching { home.updateListened(zone) }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Listens of the picks not counted", it) }
+                runCatching { home.updateListened(zone, weekData.value?.data) }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Listens of the picks not counted", it) }
             }
         }
     }
@@ -177,6 +227,76 @@ class HomeViewModel @Inject constructor(
 
     /** Tries today's pick again after nothing was found. */
     fun retryPick() = scheduler.request(again = true)
+
+    /** Replaces today's pick with another genre, once a day and before it is rated. */
+    fun swapPick() {
+        if (_swap.value.running) return
+        viewModelScope.launch {
+            _swap.value = SwapState(running = true)
+            _swap.value = try {
+                when (home.swap(zone)) {
+                    SwapResult.NOTHING_ELSE -> SwapState(problem = SwapProblem.NOTHING_ELSE)
+                    else -> SwapState()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Pick not swapped", e)
+                SwapState(problem = SwapProblem.UNREACHABLE)
+            }
+        }
+    }
+
+    /** Goes back to the day's first pick after a swap. */
+    fun revertPick() {
+        if (_swap.value.running) return
+        viewModelScope.launch {
+            _swap.value = SwapState(running = true)
+            _swap.value = try {
+                home.revert(zone)
+                SwapState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Pick not reverted", e)
+                SwapState(problem = SwapProblem.UNREACHABLE)
+            }
+        }
+    }
+
+    fun showPastPicks() {
+        _pastPicks.value = PastPicksState()
+        loadPastPicks(PAST_PAGE)
+    }
+
+    /** Loads older picks when the list is scrolled to its end. */
+    fun morePastPicks() {
+        val state = _pastPicks.value ?: return
+        if (state.loading || !state.more || state.failed) return
+        loadPastPicks(state.days + PAST_PAGE)
+    }
+
+    fun retryPastPicks() {
+        val state = _pastPicks.value ?: return
+        loadPastPicks(state.days.coerceAtLeast(PAST_PAGE))
+    }
+
+    fun hidePastPicks() {
+        _pastPicks.value = null
+    }
+
+    private fun loadPastPicks(days: Int) {
+        _pastPicks.value = _pastPicks.value?.copy(loading = true, failed = false) ?: return
+        viewModelScope.launch {
+            val result = runCatching { home.pastPicks(days, zone) }
+                .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Past picks not loaded", it) }
+            val current = _pastPicks.value ?: return@launch
+            _pastPicks.value = result.fold(
+                onSuccess = { PastPicksState(it.picks, days, it.more, loading = false) },
+                onFailure = { current.copy(loading = false, failed = true) },
+            )
+        }
+    }
 
     private fun weekState(week: WeekData, period: StatsPeriod, goals: WeekGoals?): WeekState {
         val data = week.data

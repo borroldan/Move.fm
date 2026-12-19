@@ -5,6 +5,7 @@ import com.borroldan.movefm.data.genre.GenreSourcesInterceptor
 import com.borroldan.movefm.data.genre.ListenBrainzApi
 import com.borroldan.movefm.data.genre.MusicBrainzApi
 import com.borroldan.movefm.data.genre.WikidataApi
+import com.borroldan.movefm.data.genre.WikipediaApi
 import com.borroldan.movefm.data.spotify.SpotifyAccountsApi
 import com.borroldan.movefm.data.spotify.SpotifyJson
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
@@ -40,7 +41,7 @@ object NetworkModule {
     fun spotifyAccountsApi(client: OkHttpClient): SpotifyAccountsApi =
         retrofit(client, "https://accounts.spotify.com/").create(SpotifyAccountsApi::class.java)
 
-    /** MusicBrainz, ListenBrainz, Wikidata and Discogs; only Discogs gets a token, added by the interceptor, never a Spotify one. */
+    /** MusicBrainz, ListenBrainz, Wikidata, Wikipedia and Discogs; only Discogs gets a token, added by the interceptor, never a Spotify one. */
     @Provides
     @Singleton
     @Named("genres")
@@ -55,6 +56,11 @@ object NetworkModule {
     @Singleton
     fun wikidataApi(@Named("genres") client: OkHttpClient): WikidataApi =
         retrofit(client, "https://query.wikidata.org/").create(WikidataApi::class.java)
+
+    @Provides
+    @Singleton
+    fun wikipediaApi(@Named("genres") client: OkHttpClient): WikipediaApi =
+        retrofit(client, "https://en.wikipedia.org/").create(WikipediaApi::class.java)
 
     @Provides
     @Singleton

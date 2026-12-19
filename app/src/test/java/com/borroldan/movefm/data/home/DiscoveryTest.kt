@@ -292,4 +292,147 @@ class DiscoveryTest {
         assertNotNull(graph.find("Drum n Bass"))
         assertEquals(-1, graph.artistCounts[graph.find("comedy")!!])
     }
+
+    @Test
+    fun explorerBandsMatchTheDailyPicksZone() {
+        val level = 2.5
+        // The zone is the daily pick's first band: within 0.5 of the level, edges included.
+        assertEquals(Ring.ZONE, ring(2.0, level))
+        assertEquals(Ring.ZONE, ring(3.0, level))
+        assertEquals(Ring.CLOSER, ring(1.99, level))
+        assertEquals(Ring.CLOSER, ring(1.0, level))
+        assertEquals(Ring.CLOSEST, ring(0.99, level))
+        assertEquals(Ring.FURTHER, ring(3.01, level))
+        assertEquals(Ring.FURTHER, ring(4.0, level))
+        assertEquals(Ring.FAR, ring(4.01, level))
+        assertEquals(Ring.FAR, ring(5.5, level))
+        assertNull(ring(5.51, level))
+    }
+
+    @Test
+    fun explorerListsRecommendableGenresNearestFirst() {
+        val grunge = small.find("grunge")!!
+        val shoegaze = small.find("shoegaze")!!
+        val d = small.distances(listOf(grunge))
+        val found = explorable(small, d, 3.0, excluded = setOf(grunge, shoegaze))
+        assertTrue(found.zipWithNext().all { (a, b) -> d[a] < d[b] || (d[a] == d[b] && small.artistCounts[a] >= small.artistCounts[b]) })
+        assertTrue(small.find("rock") in found)
+        // Excluded (known or disliked), only connecting (-1) and too few artists (zeuhl): never.
+        assertFalse(shoegaze in found)
+        assertFalse(grunge in found)
+        assertFalse(small.find("connector") in found)
+        assertFalse(small.find("zeuhl") in found)
+        assertTrue(found.all { ring(d[it], 3.0) != null })
+    }
+
+    @Test
+    fun swappedAwayAndDislikedGenresAreNotOfferedAgain() {
+        val history = listOf(
+            DailyPick(day.minusDays(40), PickStatus.READY, 0L, genre = "zeuhl", feedback = Feedback.DISLIKE),
+            DailyPick(day.minusDays(35), PickStatus.READY, 0L, genre = "grunge", feedback = Feedback.LIKE),
+            DailyPick(day.minusDays(3), PickStatus.READY, 0L, genre = "shoegaze", swappedFrom = "dream pop"),
+        )
+        assertEquals(listOf("zeuhl", "shoegaze", "dream pop"), shownGenres(history, day, 30))
+    }
+
+    @Test
+    fun aPickCanBeSwappedOnceAndOnlyBeforeRating() {
+        val pick = DailyPick(day, PickStatus.READY, 0L, genre = "shoegaze", level = 2.0)
+        assertTrue(pick.canSwap())
+        assertFalse(pick.copy(feedback = Feedback.NEUTRAL).canSwap())
+        assertFalse(pick.copy(swappedFrom = "dream pop").canSwap())
+        assertFalse(pick.copy(status = PickStatus.NO_GENRES).canSwap())
+    }
+
+    @Test
+    fun aSwapCanBeUndoneBeforeRatingAndNotSwappedAgain() {
+        val first = DailyPick(day, PickStatus.READY, 0L, genre = "shoegaze", level = 2.0)
+        val swapped = DailyPick(day, PickStatus.READY, 1L, genre = "dub", level = 2.0, swappedFrom = "shoegaze", previous = first)
+        assertTrue(swapped.canRevert())
+        assertFalse(swapped.copy(feedback = Feedback.LIKE).canRevert())
+        assertFalse(first.canRevert())
+        val back = first.copy(revertedFrom = "dub")
+        assertFalse(back.canSwap())
+        assertFalse(back.canRevert())
+        // Both genres were offered, so neither comes back soon.
+        assertEquals(listOf("shoegaze", "dub"), shownGenres(listOf(back), day.plusDays(1), 30))
+    }
+
+    @Test
+    fun listeningToTheGenreOrExploringIsHalfALikeAndNotListeningNothing() {
+        val start = 3.0
+        fun after(outcome: PickOutcome) = stretchLevel(listOf(outcome), day.plusDays(1), null, start)
+        val quiet = PickOutcome(day, null, listens = 0)
+        assertEquals(start, after(quiet), 1e-9)
+        assertEquals(start, after(quiet.copy(genreListens = GENRE_LISTENS - 1)), 1e-9)
+        // Doubled like every step before the first dislike.
+        assertEquals(start + STEP_UP * SMALL_LIKE * FAST_START_FACTOR, after(quiet.copy(genreListens = GENRE_LISTENS)), 1e-9)
+        assertEquals(start + STEP_UP * SMALL_LIKE * FAST_START_FACTOR, after(quiet.copy(ownExploring = OWN_EXPLORING_LISTENS)), 1e-9)
+        // Listening to the artists stays a full like, and a rating always wins.
+        assertEquals(start + STEP_UP * FAST_START_FACTOR, after(quiet.copy(listens = IMPLICIT_LISTENS, genreListens = 9)), 1e-9)
+        assertEquals(start - STEP_DOWN * FAST_START_FACTOR, after(quiet.copy(feedback = Feedback.DISLIKE, genreListens = 9)), 1e-9)
+        assertEquals(start, after(quiet.copy(feedback = Feedback.NEUTRAL, ownExploring = 9)), 1e-9)
+    }
+
+    @Test
+    fun exploringOnOnesOwnCountsNewGenresAtTheLevelOrBeyond() {
+        val dayMs = 24 * 60 * 60 * 1000L
+        val now = 100 * dayMs
+        val firstHeard = mapOf("zeuhl" to now - 2 * dayMs, "krautrock" to now - 40 * dayMs, "polka" to now - dayMs)
+        val distance = mapOf("zeuhl" to 3.0, "krautrock" to 3.5, "polka" to 1.0)
+        fun play(at: Long, genre: String) = Play(playedAt = at, title = "song", artists = listOf(ArtistRef(null, "x")), genres = listOf(genre))
+        val plays = listOf(
+            play(now, "zeuhl"), // new and far: counts
+            play(now + 1, "zeuhl"),
+            play(now + 2, "krautrock"), // far but long known
+            play(now + 3, "polka"), // new but too close
+            play(now + 4, "unmapped"), // not on the map
+            play(now - 10 * dayMs, "zeuhl"), // before the pick
+        )
+        assertEquals(2, ownExploring(plays, now, now + dayMs, level = 2.5, firstHeard::get, distance::get))
+        assertEquals(0, ownExploring(plays, now, now + dayMs, level = 4.0, firstHeard::get, distance::get))
+    }
+
+    @Test
+    fun whenNearlyEverythingWasHeardTheLeastPlayedGenresFillUp() {
+        val grunge = small.find("grunge")!!
+        val shoegaze = small.find("shoegaze")!!
+        val dreamPop = small.find("dream pop")!!
+        val d = small.distances(listOf(grunge))
+        val level = d[shoegaze]
+        val plays = mapOf(small.find("rock")!! to 9.0, shoegaze to 2.0, dreamPop to 4.0, small.find("death metal")!! to 1.0)
+        val filled = withLeastPlayed(small, d, level, emptyList(), setOf(grunge)) { plays[it] ?: 0.0 }
+        assertTrue(shoegaze in filled)
+        assertEquals(filled.sortedBy { plays[it] }, filled)
+        assertFalse(grunge in filled)
+        assertFalse(small.find("connector") in filled)
+        assertFalse(small.find("zeuhl") in filled)
+        // Unheard genres stay first, and are not added twice.
+        val withUnheard = withLeastPlayed(small, d, level, listOf(dreamPop), setOf(grunge)) { plays[it] ?: 0.0 }
+        assertEquals(dreamPop, withUnheard.first())
+        assertEquals(1, withUnheard.count { it == dreamPop })
+        // Enough unheard genres: nothing known is offered.
+        val enough = List(ENOUGH_GENRES) { it }
+        assertEquals(enough, withLeastPlayed(small, d, level, enough, emptySet()) { 0.0 })
+    }
+
+    @Test
+    fun explorerBandsAreToppedUpWithLeastPlayedGenres() {
+        val grunge = small.find("grunge")!!
+        val rock = small.find("rock")!!
+        val d = small.distances(listOf(grunge))
+        val all = explorable(small, d, 3.0, setOf(grunge))
+        val (shown, familiar) = withLeastPlayedPerBand(d, 3.0, unheard = listOf(rock).filter { it in all }, familiar = all - rock) { 1.0 }
+        // Every band has fewer than EXPLORE_MIN here, so every genre is shown, and only the known ones are marked.
+        assertEquals(all.toSet(), shown.toSet())
+        assertEquals((all - rock).toSet(), familiar)
+        assertFalse(rock in familiar)
+    }
+
+    @Test
+    fun theGenreCountsAsListenedFromFiveSongs() {
+        assertFalse(PickListened(genre = GENRE_LISTENS - 1).genreDone)
+        assertFalse(PickListened(genre = GENRE_LISTENS - 1).any)
+        assertTrue(PickListened(genre = GENRE_LISTENS).any)
+    }
 }

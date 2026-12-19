@@ -64,7 +64,29 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.dataStore.edit { it[swipePagesKey] = enabled }
     }
 
+    private val reminderKey = booleanPreferencesKey("daily_reminder")
+    private val reminderTimeKey = intPreferencesKey("daily_reminder_minutes")
+
+    /** Whether a notification tells the user each day that the day's genre is ready; off unless turned on. */
+    val dailyReminder: Flow<Boolean> = context.dataStore.data.map { it[reminderKey] ?: false }
+
+    /** When the reminder comes, in minutes after midnight. */
+    val reminderMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[reminderTimeKey]?.takeIf { it in 0 until MINUTES_PER_DAY } ?: DEFAULT_REMINDER_MINUTES
+    }
+
+    suspend fun setDailyReminder(enabled: Boolean) {
+        context.dataStore.edit { it[reminderKey] = enabled }
+    }
+
+    suspend fun setReminderMinutes(minutes: Int) {
+        require(minutes in 0 until MINUTES_PER_DAY)
+        context.dataStore.edit { it[reminderTimeKey] = minutes }
+    }
+
     companion object {
+        const val MINUTES_PER_DAY = 24 * 60
+        const val DEFAULT_REMINDER_MINUTES = 18 * 60
         val SYNC_INTERVALS = listOf(5, 15, 30, 60)
         const val DEFAULT_SYNC_INTERVAL = 30
     }

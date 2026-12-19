@@ -115,6 +115,7 @@ fun SettingsScreen(
             Switch(checked = darkTheme, onCheckedChange = onDarkModeChange)
         }
         PageSettings(startPage, onStartPageChange, swipePages, onSwipePagesChange)
+        NotificationSettings()
         HistorySettings(onReconnectSpotify)
         Button(onClick = onLogOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.log_out)) }
         // Only in test builds, last and set apart, so it is not taken for part of the app.

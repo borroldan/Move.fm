@@ -204,20 +204,34 @@
         <item quantity="other">The genre: %d songs</item>
     </plurals>
     <string name="home_listened_genre_none">The genre: not yet</string>
+    <string name="home_listened_genre_partial">The genre: %1$d so far (counts from %2$d)</string>
     <plurals name="home_listened_artist">
         <item quantity="one">The artist: %d song</item>
         <item quantity="other">The artist: %d songs</item>
     </plurals>
     <string name="home_listened_artist_none">The artist: not yet</string>
     <string name="home_listened_albums">Albums played from: %1$d of %2$d</string>
-    <string name="home_listened_note">Counted from your listening history while this pick is the current one (at most a week). Genres appear once the songs are tagged.</string>
-    <string name="home_feedback_question">How do you like it?</string>
-    <string name="home_feedback_like">I like this</string>
-    <string name="home_feedback_neutral">Neutral</string>
+    <string name="home_listened_note">Counted from your listening history while this pick is the current one (at most a week). Genres appear once the songs are tagged. If you don\'t rate the pick, 3 songs by its artists count as a like, and 5 songs of its genre as half a like. Not listening never lowers your level.</string>
+    <string name="home_feedback_question">Did you enjoy this stretch?</string>
+    <string name="home_feedback_explain">Your answer sets how far tomorrow\'s genre goes from your usual music, not which style it is.</string>
+    <string name="home_feedback_like">Enjoyed it</string>
+    <string name="home_feedback_neutral">So-so</string>
     <string name="home_feedback_dislike">Not for me</string>
-    <string name="home_feedback_like_note">Glad you like it! Tomorrow\'s genre will be a little further from your usual music.</string>
+    <string name="home_feedback_like_note">Glad you enjoyed it! Tomorrow\'s genre will reach a little further from your usual music.</string>
     <string name="home_feedback_neutral_note">Noted. Tomorrow\'s genre will be about as far from your usual music.</string>
-    <string name="home_feedback_dislike_note">Thanks for telling. Tomorrow\'s genre will be closer to what you know.</string>
+    <string name="home_feedback_dislike_note">Thanks for telling. Tomorrow\'s genre will be closer to what you know, and this one won\'t be offered again.</string>
+    <plurals name="home_pick_played_lately">
+        <item quantity="one">You\'ve heard nearly every genre this far from your usual music, so here is one you\'ve barely played: %d song in the last 3 months.</item>
+        <item quantity="other">You\'ve heard nearly every genre this far from your usual music, so here is one you\'ve barely played: %d songs in the last 3 months.</item>
+    </plurals>
+    <plurals name="explore_played_lately">
+        <item quantity="one">You\'ve played it %d time lately</item>
+        <item quantity="other">You\'ve played it %d times lately</item>
+    </plurals>
+    <plurals name="explore_familiar_count">
+        <item quantity="one">plus %d you\'ve barely played lately</item>
+        <item quantity="other">plus %d you\'ve barely played lately</item>
+    </plurals>
     <string name="home_level">Stretch level: %1$.1f</string>
     <string name="home_level_record">Stretch level: %1$.1f · picks liked lately: %2$d of %3$d</string>
     <string name="home_week_title">This week</string>
@@ -275,5 +289,76 @@
     <string name="dev_delete_confirm">Delete the picks, ratings and goals of the simulated days? The real ones stay. This cannot be undone.</string>
     <string name="dev_delete_yes">Delete</string>
     <string name="dev_deleted">Simulated days deleted</string>
+    <string name="home_swap">Not in the mood? Show me another</string>
+    <string name="home_swap_note">You can swap today\'s genre once, before rating it. It doesn\'t count as a rating.</string>
+    <string name="home_swap_running">Finding another genre…</string>
+    <string name="home_swap_nothing">No other genre near your level could be prepared, so today\'s pick stays.</string>
+    <string name="home_swap_unreachable">The music databases could not be reached. Try again a little later.</string>
+    <string name="home_swapped_from">Swapped today, instead of %1$s.</string>
+    <string name="home_revert">Go back to %1$s</string>
+    <string name="home_reverted_from">Back to today\'s first genre. That was today\'s swap.</string>
+    <string name="home_past_picks">Past picks</string>
+    <string name="past_title">Past picks</string>
+    <string name="past_help">Tap an artist or an album to open it in Spotify.</string>
+    <string name="past_empty">No past picks yet. Today\'s genre will appear here from tomorrow.</string>
+    <string name="past_failed">Past picks could not be loaded.</string>
+    <string name="explore_title">Nearby genres</string>
+    <string name="explore_back">Back</string>
+    <string name="explore_loading">Mapping the genres around your music…</string>
+    <string name="explore_failed">The genres could not be loaded.</string>
+    <string name="explore_no_genres">Nearby genres will appear once the genres of your listens are known.</string>
+    <string name="explore_band_empty">No genres here that you don\'t know yet. Turn the wheel to look nearer or further.</string>
+    <string name="explore_ring_closest">Closest</string>
+    <string name="explore_ring_closer">Closer</string>
+    <string name="explore_ring_zone">Your zone</string>
+    <string name="explore_ring_further">Further out</string>
+    <string name="explore_ring_far">Far out</string>
+    <string name="explore_help_closest">Right next to what you already play: an easy step.</string>
+    <string name="explore_help_closer">A little nearer than your daily pick.</string>
+    <string name="explore_help_zone">As far as your daily pick: the right stretch for you now.</string>
+    <string name="explore_help_further">A bit beyond your level, for a bolder day.</string>
+    <string name="explore_help_far">Well beyond your level. For the curious.</string>
+    <plurals name="explore_count">
+        <item quantity="one">%1$d genre you don\'t know yet</item>
+        <item quantity="other">%1$d genres you don\'t know yet</item>
+    </plurals>
+    <plurals name="explore_artists">
+        <item quantity="one">%1$d artist</item>
+        <item quantity="other">%1$d artists</item>
+    </plurals>
+    <string name="explore_distance">%1$.1f away</string>
+    <string name="explore_level">your level: %1$.1f</string>
+    <string name="explore_near">your music</string>
+    <string name="explore_far">further away</string>
+    <string name="explore_wikipedia">From Wikipedia: read more</string>
+    <string name="explore_licence">Licence CC BY-SA 4.0</string>
+    <string name="explore_details_loading">Looking for artists… This takes a few seconds.</string>
+    <string name="explore_details_failed">This genre\'s details could not be loaded.</string>
+    <string name="explore_artists_title">Artists you haven\'t listened to</string>
+    <string name="explore_no_artists">No artists of this genre could be found on Spotify.</string>
+    <string name="explore_search_spotify">Search for it in Spotify</string>
+    <string name="explore_level_note">Liking a genre here isn\'t a rating. But if you play 5 or more songs of genres that are new to you and at least as far as your level, your level goes up a little, as with half a like.</string>
+    <string name="nearby_title">Explore nearby genres</string>
+    <plurals name="nearby_subtitle">
+        <item quantity="one">%d genre in your zone, more further out</item>
+        <item quantity="other">%d genres in your zone, more further out</item>
+    </plurals>
+    <string name="nearby_loading">Finding the genres around your level…</string>
+    <string name="nearby_failed">The genres around your level could not be loaded. Open the explorer to try again.</string>
+    <string name="nearby_try">Some to try:</string>
+    <string name="notifications_title">Notifications</string>
+    <string name="reminder_setting">Daily reminder</string>
+    <string name="reminder_setting_help">A notification with today\'s genre, unless you have already opened the Home page that day.</string>
+    <string name="reminder_time">Reminder time</string>
+    <string name="reminder_time_note">Android may deliver it a few minutes late to save battery.</string>
+    <string name="notifications_blocked">Notifications from Move.fm are turned off on this phone, so the reminder cannot appear.</string>
+    <string name="notifications_open_settings">Open notification settings</string>
+    <string name="reminder_channel_name">Daily reminder</string>
+    <string name="reminder_channel_description">Today\'s genre, at the time you chose in Move.fm\'s settings</string>
+    <string name="reminder_title">Today\'s genre: %1$s</string>
+    <string name="reminder_title_general">Your daily genre is waiting</string>
+    <string name="reminder_text_artist">Start with %1$s. Tap to open Move.fm.</string>
+    <string name="reminder_text">Open Move.fm to see today\'s pick.</string>
+    <string name="dev_send_reminder">Send the daily reminder now</string>
     <string name="home_sources">Genre map: Wikidata, MusicBrainz. Listener counts: ListenBrainz. Music: Spotify.</string>
 </resources>

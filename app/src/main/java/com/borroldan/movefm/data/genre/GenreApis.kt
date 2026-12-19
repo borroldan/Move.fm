@@ -62,6 +62,26 @@ data class LbArtistPopularity(
     @SerialName("total_user_count") val listeners: Long? = null,
 )
 
+/** Wikipedia's page summaries (https://en.wikipedia.org/api/rest_v1/): the article's first paragraph. */
+interface WikipediaApi {
+    @GET("api/rest_v1/page/summary/{title}")
+    suspend fun summary(@Path("title") title: String): WikiSummary
+}
+
+/** [type] is "standard" for an ordinary article (not a disambiguation page). */
+@Serializable
+data class WikiSummary(
+    val type: String? = null,
+    val extract: String? = null,
+    @SerialName("content_urls") val urls: WikiUrls? = null,
+)
+
+@Serializable
+data class WikiUrls(val mobile: WikiPage? = null)
+
+@Serializable
+data class WikiPage(val page: String? = null)
+
 /** The Wikidata query service (https://query.wikidata.org/). */
 interface WikidataApi {
     @GET("sparql?format=json")

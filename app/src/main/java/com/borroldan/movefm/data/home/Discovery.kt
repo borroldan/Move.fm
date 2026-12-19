@@ -31,6 +31,20 @@ const val MAX_LEVEL = 6.0
 /** Without feedback, this many listens of a pick's artists count as liking it. */
 const val IMPLICIT_LISTENS = 3
 
+/** Songs of the pick's genre for it to count as listened to (the check on the home page). */
+const val GENRE_LISTENS = 5
+
+/*
+ * Without feedback and without listening to the pick's artists, a smaller step up (this share of a
+ * like) when the user listened to the pick's genre (GENRE_LISTENS songs), or explored on their own:
+ * OWN_EXPLORING_LISTENS songs in genres they first heard in the last NEW_GENRE_DAYS days and at least
+ * as far from their usual genres as their level. Not listening never lowers the level. The author
+ * chose the half step and the "new genres found" rule from the assistant's suggestions.
+ */
+const val SMALL_LIKE = 0.5
+const val OWN_EXPLORING_LISTENS = 5
+const val NEW_GENRE_DAYS = 7L
+
 /** After this many days without opening the app, the level starts returning to the user's start level... */
 const val GRACE_DAYS = 14L
 
@@ -51,11 +65,26 @@ const val PERSONAL_START_OUTSIDE = 20.0
 const val PERSONAL_START_MIN = 1.5
 const val PERSONAL_START_MAX = 4.0
 
-/** One earlier daily pick, as the level needs it. [exploredInGap] is null if there was no long gap before it. */
-data class PickOutcome(val day: LocalDate, val feedback: Feedback?, val listens: Int, val exploredInGap: Boolean? = null)
+/**
+ * One earlier daily pick, as the level needs it. [exploredInGap] is null if there was no long gap
+ * before it; [genreListens] are songs of the pick's genre, [ownExploring] songs of newly found far
+ * genres (see [SMALL_LIKE]).
+ */
+data class PickOutcome(
+    val day: LocalDate,
+    val feedback: Feedback?,
+    val listens: Int,
+    val exploredInGap: Boolean? = null,
+    val genreListens: Int = 0,
+    val ownExploring: Int = 0,
+)
 
 /** Explicit feedback wins; otherwise listening to the pick counts as liking it, and not listening says nothing. */
 fun PickOutcome.result(): Feedback? = feedback ?: if (listens >= IMPLICIT_LISTENS) Feedback.LIKE else null
+
+/** Whether the pick earns the smaller step up instead: no result, but its genre was listened to or the user explored. */
+fun PickOutcome.smallLike(): Boolean =
+    result() == null && (genreListens >= GENRE_LISTENS || ownExploring >= OWN_EXPLORING_LISTENS)
 
 fun step(level: Double, result: Feedback?, fast: Boolean = false): Double {
     val factor = if (fast) FAST_START_FACTOR else 1.0
@@ -65,6 +94,10 @@ fun step(level: Double, result: Feedback?, fast: Boolean = false): Double {
         Feedback.NEUTRAL, null -> level
     }.coerceIn(MIN_LEVEL, MAX_LEVEL)
 }
+
+/** The smaller step up of [SMALL_LIKE]. */
+fun smallStep(level: Double, fast: Boolean = false): Double =
+    (level + STEP_UP * SMALL_LIKE * (if (fast) FAST_START_FACTOR else 1.0)).coerceIn(MIN_LEVEL, MAX_LEVEL)
 
 /**
  * The start level from the user's genre listens of the last weeks ([listened], genre to weight) and
@@ -106,7 +139,7 @@ fun stretchLevel(history: List<PickOutcome>, today: LocalDate, exploredSinceLast
     for (pick in history.filter { it.day < today }.sortedBy { it.day }) {
         last?.let { level = decayed(level, ChronoUnit.DAYS.between(it, pick.day), pick.exploredInGap, start) }
         val result = pick.result()
-        level = step(level, result, fast)
+        level = if (pick.smallLike()) smallStep(level, fast) else step(level, result, fast)
         if (result == Feedback.DISLIKE) fast = false
         last = pick.day
     }
@@ -151,6 +184,108 @@ fun genreCandidates(graph: GenreGraph, distances: GenreGraph.Distances, level: D
         band += BAND
     }
 }
+
+/**
+ * When fewer than [ENOUGH_GENRES] unheard genres are near the [level] ([candidates]), the user has
+ * heard nearly everything there: the genres they played least lately ([plays], listens of the last
+ * weeks) within [MAX_BAND] of the level fill the list up, then the nearer ones. [excluded] are those
+ * never to offer (usual, recently offered and disliked genres); the unheard come first.
+ */
+fun withLeastPlayed(
+    graph: GenreGraph,
+    distances: GenreGraph.Distances,
+    level: Double,
+    candidates: List<Int>,
+    excluded: Set<Int>,
+    plays: (Int) -> Double,
+): List<Int> {
+    if (candidates.size >= ENOUGH_GENRES) return candidates
+    val offered = candidates.toSet()
+    val familiar = (0 until graph.size).filter {
+        it !in offered && it !in excluded && graph.artistCounts[it] >= MIN_GENRE_ARTISTS &&
+            distances[it] > 0.0 && distances[it].isFinite() && kotlin.math.abs(distances[it] - level) <= MAX_BAND
+    }.sortedWith(compareBy<Int> { plays(it) }.thenBy { kotlin.math.abs(distances[it] - level) })
+    return candidates + familiar.take(ENOUGH_GENRES - candidates.size)
+}
+
+/** Each band of the explorer shows at least this many genres, topped up like [withLeastPlayed]. */
+const val EXPLORE_MIN = 10
+
+/**
+ * The explorer's genres: the unheard ones ([unheard], from [explorable]) and, in a band with fewer
+ * than [EXPLORE_MIN] of them, the [familiar] ones (heard lately, but not usual) played least there
+ * ([plays]). Returns the genres in order and which of them are familiar.
+ */
+fun withLeastPlayedPerBand(
+    distances: GenreGraph.Distances,
+    level: Double,
+    unheard: List<Int>,
+    familiar: List<Int>,
+    plays: (Int) -> Double,
+): Pair<List<Int>, Set<Int>> {
+    val added = HashSet<Int>()
+    val result = Ring.entries.flatMap { band ->
+        val inBand = unheard.filter { ring(distances[it], level) == band }
+        val fill = familiar.filter { ring(distances[it], level) == band }
+            .sortedWith(compareBy<Int> { plays(it) }.thenBy { distances[it] })
+            .take((EXPLORE_MIN - inBand.size).coerceAtLeast(0))
+        added += fill
+        inBand + fill
+    }
+    return result to added
+}
+
+/**
+ * Genres not to offer again: those offered in the last [days] days before [today], including a
+ * genre swapped away for another one, and every genre the user disliked.
+ */
+fun shownGenres(history: List<DailyPick>, today: LocalDate, days: Long): List<String> = history.flatMap { pick ->
+    when {
+        pick.day >= today.minusDays(days) -> listOfNotNull(pick.genre, pick.swappedFrom, pick.revertedFrom)
+        pick.feedback == Feedback.DISLIKE -> listOfNotNull(pick.genre)
+        else -> emptyList()
+    }
+}
+
+/**
+ * The bands of the genre explorer, as distances from the stretch level: [ZONE] is the band the
+ * daily pick starts from (within [BAND] of the level); the others lie one step of twice that width
+ * nearer or further. [FAR] ends [EXPLORE_REACH] beyond the level, so the list stays "nearby".
+ */
+enum class Ring(val from: Double, val to: Double) {
+    CLOSEST(Double.NEGATIVE_INFINITY, -3 * BAND),
+    CLOSER(-3 * BAND, -BAND),
+    ZONE(-BAND, BAND),
+    FURTHER(BAND, 3 * BAND),
+    FAR(3 * BAND, EXPLORE_REACH),
+}
+
+/** How far beyond the level the explorer reaches. */
+const val EXPLORE_REACH = 3.0
+
+/** The band of a genre [distance] at [level]; null if beyond [EXPLORE_REACH]. Band edges belong to the zone. */
+fun ring(distance: Double, level: Double): Ring? {
+    val offset = distance - level
+    return when {
+        offset > EXPLORE_REACH -> null
+        offset > Ring.FURTHER.to -> Ring.FAR
+        offset > Ring.ZONE.to -> Ring.FURTHER
+        offset >= Ring.ZONE.from -> Ring.ZONE
+        offset >= Ring.CLOSER.from -> Ring.CLOSER
+        else -> Ring.CLOSEST
+    }
+}
+
+/**
+ * Genres the explorer shows: the same ones the daily pick may choose from (enough artists, not
+ * [excluded], reachable), up to [EXPLORE_REACH] beyond [level]; nearest first, and among equally
+ * near ones those with more artists, as they are easier to get into.
+ */
+fun explorable(graph: GenreGraph, distances: GenreGraph.Distances, level: Double, excluded: Set<Int>): List<Int> =
+    (0 until graph.size).filter {
+        it !in excluded && graph.artistCounts[it] >= MIN_GENRE_ARTISTS && distances[it] > 0.0 && distances[it].isFinite() &&
+            ring(distances[it], level) != null
+    }.sortedWith(compareBy<Int> { distances[it] }.thenByDescending { graph.artistCounts[it] })
 
 /** Picks one genre, genres with more artists more often, as they are easier to get into. */
 fun chooseGenre(graph: GenreGraph, candidates: List<Int>, random: Random): Int? {
@@ -283,8 +418,33 @@ fun exploredDuring(gap: List<Double>, before: List<Double>): Boolean? {
 
 /** How much of a pick was listened to: songs in its genre, songs by its artist, and songs from each of its albums. */
 data class PickListened(val genre: Int = 0, val artist: Int = 0, val albums: List<Int> = emptyList()) {
-    val any: Boolean get() = genre > 0 || artist > 0 || albums.any { it > 0 }
+    /** The genre counts once [GENRE_LISTENS] of its songs were played. */
+    val genreDone: Boolean get() = genre >= GENRE_LISTENS
+    val any: Boolean get() = genreDone || artist > 0 || albums.any { it > 0 }
 }
+
+/**
+ * Songs among [plays] from [from] until [until] in a genre the user first heard ([firstHeard]) at
+ * most [NEW_GENRE_DAYS] days before the song, and at least [level] away from their usual genres
+ * ([distanceOf], null if not on the map): exploring on their own, see [SMALL_LIKE].
+ */
+fun ownExploring(
+    plays: List<Play>,
+    from: Long,
+    until: Long,
+    level: Double,
+    firstHeard: (String) -> Long?,
+    distanceOf: (String) -> Double?,
+): Int = plays.count { play ->
+    play.playedAt in from until until && play.genres.orEmpty().any { genre ->
+        val first = firstHeard(genre)
+        val distance = distanceOf(genre)
+        first != null && first >= play.playedAt - NEW_GENRE_DAYS * DAY_MILLIS &&
+            distance != null && distance.isFinite() && distance >= level
+    }
+}
+
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 
 /**
  * What of [pick] the [plays] made from its creation until [until] listened to; [isGenre] says

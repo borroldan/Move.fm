@@ -13,6 +13,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,13 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.net.Uri
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.borroldan.movefm.R
 import com.borroldan.movefm.ui.auth.LoginScreen
 import com.borroldan.movefm.ui.auth.RegisterScreen
+import com.borroldan.movefm.ui.explore.ExploreScreen
+import com.borroldan.movefm.ui.explore.GENRE_ARG
 import com.borroldan.movefm.ui.history.HistoryScreen
 import com.borroldan.movefm.ui.home.HomeScreen
 import com.borroldan.movefm.ui.main.ConnectivityViewModel
@@ -44,11 +50,14 @@ import kotlinx.coroutines.launch
 private const val LOGIN = "login"
 private const val REGISTER = "register"
 private const val MAIN = "main"
+private const val EXPLORE = "explore"
 
+/** [openHome] grows each time the daily reminder is tapped: the Home page is then shown. */
 @Composable
-fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
+fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean, openHome: Int) {
     val navController = rememberNavController()
     val start = remember { if (settings.isLoggedIn) MAIN else LOGIN }
+    LaunchedEffect(openHome) { if (openHome > 0) navController.popBackStack(MAIN, inclusive = false) }
 
     // Auth screens handle their own insets; the main pages get theirs from the Scaffold in MainPages.
     NavHost(navController, startDestination = start) {
@@ -65,17 +74,30 @@ fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
             )
         }
         composable(MAIN) {
-            MainPages(settings, darkTheme, onLogOut = {
-                settings.logOut()
-                navController.replaceAll(LOGIN)
-            })
+            MainPages(
+                settings,
+                darkTheme,
+                openHome = openHome,
+                onExplore = { genre ->
+                    val route = if (genre == null) EXPLORE else "$EXPLORE?$GENRE_ARG=${Uri.encode(genre)}"
+                    navController.navigate(route) { launchSingleTop = true }
+                },
+                onLogOut = {
+                    settings.logOut()
+                    navController.replaceAll(LOGIN)
+                },
+            )
         }
+        composable(
+            "$EXPLORE?$GENRE_ARG={$GENRE_ARG}",
+            arguments = listOf(navArgument(GENRE_ARG) { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { ExploreScreen(onBack = { navController.popBackStack() }) }
     }
 }
 
 /** The five main pages side by side: the bottom bar picks one, and if the setting allows, so does swiping. */
 @Composable
-private fun MainPages(settings: SettingsViewModel, darkTheme: Boolean, onLogOut: () -> Unit) {
+private fun MainPages(settings: SettingsViewModel, darkTheme: Boolean, openHome: Int, onExplore: (String?) -> Unit, onLogOut: () -> Unit) {
     val startPage by settings.startPage.collectAsStateWithLifecycle()
     // Wait for the setting, so the app does not open on one page and then jump to another.
     val first = startPage ?: return
@@ -92,6 +114,7 @@ private fun MainPages(settings: SettingsViewModel, darkTheme: Boolean, onLogOut:
         // Next door slides over; farther pages are shown at once instead of sliding through the ones between.
         if (abs(tab.ordinal - pager.currentPage) == 1) pager.animateScrollToPage(tab.ordinal) else pager.scrollToPage(tab.ordinal)
     }
+    LaunchedEffect(openHome) { if (openHome > 0) pager.scrollToPage(MainTab.HOME.ordinal) }
     // Back first returns to the start page, as Back from a tab used to return to the home page.
     BackHandler(enabled = pager.currentPage != first.ordinal) { open(first) }
 
@@ -121,7 +144,7 @@ private fun MainPages(settings: SettingsViewModel, darkTheme: Boolean, onLogOut:
             Box(Modifier.fillMaxSize()) {
                 // These pages need the listening history, so they require a connected Spotify account.
                 when (MainTab.entries[page]) {
-                    MainTab.HOME -> SpotifyGate(spotify, connectSpotify) { HomeScreen() }
+                    MainTab.HOME -> SpotifyGate(spotify, connectSpotify) { HomeScreen(onExplore = onExplore) }
                     MainTab.HISTORY -> SpotifyGate(spotify, connectSpotify) { HistoryScreen() }
                     MainTab.STATISTICS -> SpotifyGate(spotify, connectSpotify) { StatsScreen() }
                     MainTab.PROFILE -> ProfileScreen()

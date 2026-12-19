@@ -21,12 +21,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Card
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +69,7 @@ import coil.compose.AsyncImage
 import com.borroldan.movefm.R
 import com.borroldan.movefm.data.home.DailyPick
 import com.borroldan.movefm.data.home.Feedback
+import com.borroldan.movefm.data.home.GENRE_LISTENS
 import com.borroldan.movefm.data.home.Forgotten
 import com.borroldan.movefm.data.home.GoalType
 import com.borroldan.movefm.data.home.PickListened
@@ -77,7 +82,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
+fun HomeScreen(onExplore: (String?) -> Unit, viewModel: HomeViewModel = hiltViewModel()) {
     val pick by viewModel.pick.collectAsStateWithLifecycle()
     val week by viewModel.week.collectAsStateWithLifecycle()
     val weekFailed by viewModel.weekFailed.collectAsStateWithLifecycle()
@@ -86,13 +91,22 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.onShown() } }
     var editingGoals by rememberSaveable { mutableStateOf(false) }
     val testDate by viewModel.testDate.collectAsStateWithLifecycle()
+    val swap by viewModel.swap.collectAsStateWithLifecycle()
+    val pastPicks by viewModel.pastPicks.collectAsStateWithLifecycle()
+    val nearby by viewModel.nearby.collectAsStateWithLifecycle()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         testDate?.let { TestDateBanner(it.toString()) }
-        PickCard(pick, record, viewModel::setFeedback, viewModel::retryPick)
+        PickCard(
+            pick,
+            record,
+            swap,
+            PickActions(viewModel::setFeedback, viewModel::retryPick, viewModel::swapPick, viewModel::revertPick, viewModel::showPastPicks),
+        )
+        if (pick is PickState.Shown) NearbyCard(nearby, (pick as PickState.Shown).pick.genre, onExplore)
         WeekCard(week, weekFailed, onEditGoals = { editingGoals = true }, onSkip = { viewModel.setGoals(WeekGoals(emptyMap(), skipped = true)) }, onRetry = viewModel::loadWeek)
         (pick as? PickState.Shown)?.pick?.rediscover?.let { RediscoverCard(it.artist, it.genre) }
         Text(
@@ -100,6 +114,9 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    pastPicks?.let { state ->
+        PastPicksSheet(state, onMore = viewModel::morePastPicks, onRetry = viewModel::retryPastPicks, onDismiss = viewModel::hidePastPicks)
     }
     val current = week
     if (editingGoals && current != null) {
@@ -128,25 +145,31 @@ private fun TestDateBanner(date: String) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }
 
+/** What the pick card's buttons do. */
+private class PickActions(
+    val onFeedback: (Feedback?) -> Unit,
+    val onRetry: () -> Unit,
+    val onSwap: () -> Unit,
+    val onRevert: () -> Unit,
+    val onPastPicks: () -> Unit,
+)
+
 @Composable
-private fun PickCard(state: PickState, record: PickRecord?, onFeedback: (Feedback?) -> Unit, onRetry: () -> Unit) {
+private fun PickCard(state: PickState, record: PickRecord?, swap: SwapState, actions: PickActions) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.home_pick_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            when (state) {
-                PickState.Loading -> Unit
-                PickState.Preparing -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.home_pick_preparing))
-                }
-                PickState.Failed -> Text(stringResource(R.string.home_pick_failed))
-                is PickState.Shown -> when (state.pick.status) {
-                    PickStatus.READY -> ReadyPick(state.pick, record, onFeedback)
+            when {
+                state is PickState.Shown && swap.running -> Working(stringResource(R.string.home_swap_running))
+                state == PickState.Loading -> Unit
+                state == PickState.Preparing -> Working(stringResource(R.string.home_pick_preparing))
+                state == PickState.Failed -> Text(stringResource(R.string.home_pick_failed))
+                state is PickState.Shown -> when (state.pick.status) {
+                    PickStatus.READY -> ReadyPick(state.pick, record, swap.problem, actions)
                     PickStatus.NO_GENRES, PickStatus.NOTHING_FOUND, PickStatus.UNREACHABLE -> {
                         Text(
                             stringResource(
@@ -157,8 +180,20 @@ private fun PickCard(state: PickState, record: PickRecord?, onFeedback: (Feedbac
                                 },
                             ),
                         )
-                        TextButton(onClick = onRetry) { Text(stringResource(R.string.home_try_again)) }
+                        TextButton(onClick = actions.onRetry) { Text(stringResource(R.string.home_try_again)) }
                     }
+                }
+            }
+            if (state is PickState.Shown && !swap.running) {
+                HorizontalDivider()
+                FilledTonalButton(
+                    onClick = actions.onPastPicks,
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Icon(ClockIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.home_past_picks), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -166,7 +201,16 @@ private fun PickCard(state: PickState, record: PickRecord?, onFeedback: (Feedbac
 }
 
 @Composable
-private fun ReadyPick(pick: DailyPick, record: PickRecord?, onFeedback: (Feedback?) -> Unit) {
+private fun Working(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(text)
+    }
+}
+
+@Composable
+private fun ReadyPick(pick: DailyPick, record: PickRecord?, swapProblem: SwapProblem?, actions: PickActions) {
     Text(pick.genre.orEmpty().replaceFirstChar { it.titlecase(Locale.getDefault()) }, style = MaterialTheme.typography.headlineSmall)
     if (pick.path.size > 1) {
         Text(
@@ -174,6 +218,9 @@ private fun ReadyPick(pick: DailyPick, record: PickRecord?, onFeedback: (Feedbac
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    pick.playedLately?.let {
+        Text(pluralStringResource(R.plurals.home_pick_played_lately, it, it), style = MaterialTheme.typography.bodySmall)
     }
     pick.artist?.let { artist ->
         SectionTitle(stringResource(R.string.home_pick_artist))
@@ -193,7 +240,37 @@ private fun ReadyPick(pick: DailyPick, record: PickRecord?, onFeedback: (Feedbac
     ListenedSection(pick.listened, pick.albums.size)
     HorizontalDivider()
     Text(stringResource(R.string.home_feedback_question), style = MaterialTheme.typography.titleSmall)
-    FeedbackButtons(pick.feedback, onFeedback)
+    Text(stringResource(R.string.home_feedback_explain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FeedbackButtons(pick.feedback, actions.onFeedback)
+    if (pick.canSwap()) {
+        TextButton(onClick = actions.onSwap, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.home_swap))
+        }
+        Text(stringResource(R.string.home_swap_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    swapProblem?.let {
+        Text(
+            stringResource(if (it == SwapProblem.NOTHING_ELSE) R.string.home_swap_nothing else R.string.home_swap_unreachable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    pick.swappedFrom?.let {
+        Text(stringResource(R.string.home_swapped_from, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (pick.canRevert()) {
+        // In case "Show me another" was pressed by accident.
+        TextButton(onClick = actions.onRevert, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.home_revert, pick.swappedFrom.orEmpty()))
+        }
+    }
+    pick.revertedFrom?.let {
+        Text(stringResource(R.string.home_reverted_from), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     pick.feedback?.let {
         Text(
             stringResource(
@@ -222,8 +299,12 @@ private fun ListenedSection(listened: PickListened, albums: Int) {
     SectionTitle(stringResource(R.string.home_listened_title))
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ListenedRow(
-            listened.genre > 0,
-            if (listened.genre > 0) pluralStringResource(R.plurals.home_listened_genre, listened.genre, listened.genre) else stringResource(R.string.home_listened_genre_none),
+            listened.genreDone,
+            when {
+                listened.genreDone -> pluralStringResource(R.plurals.home_listened_genre, listened.genre, listened.genre)
+                listened.genre > 0 -> stringResource(R.string.home_listened_genre_partial, listened.genre, GENRE_LISTENS)
+                else -> stringResource(R.string.home_listened_genre_none)
+            },
         )
         ListenedRow(
             listened.artist > 0,
@@ -252,13 +333,13 @@ private fun ListenedRow(done: Boolean, text: String) {
 }
 
 @Composable
-private fun openLink(): (String?) -> Unit {
+internal fun openLink(): (String?) -> Unit {
     val handler = LocalUriHandler.current
     return { url -> if (url != null) runCatching { handler.openUri(url) } }
 }
 
 @Composable
-private fun LinkRow(item: Suggestion, subtitle: String?, round: Boolean) {
+internal fun LinkRow(item: Suggestion, subtitle: String?, round: Boolean) {
     val open = openLink()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = item.url != null) { open(item.url) },
@@ -290,7 +371,7 @@ private fun AlbumTile(album: Suggestion, modifier: Modifier) {
 }
 
 @Composable
-private fun Cover(image: String?, modifier: Modifier, round: Boolean) {
+internal fun Cover(image: String?, modifier: Modifier, round: Boolean) {
     val shaped = modifier.clip(if (round) CircleShape else RoundedCornerShape(6.dp))
     if (image != null) {
         AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = shaped)
@@ -301,7 +382,7 @@ private fun Cover(image: String?, modifier: Modifier, round: Boolean) {
 
 /** Liked, neutral and disliked in green, amber and red, each with an icon and a label, so color is not the only cue. */
 @Composable
-private fun feedbackColor(feedback: Feedback): Color {
+internal fun feedbackColor(feedback: Feedback): Color {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return when (feedback) {
         Feedback.LIKE -> if (dark) Color(0xFF81C995) else Color(0xFF1E8E3E)
@@ -349,7 +430,7 @@ private fun FeedbackButtons(selected: Feedback?, onFeedback: (Feedback?) -> Unit
 }
 
 /** A face with a straight mouth; the core icon set has no neutral face. */
-private val NeutralFace: ImageVector by lazy {
+internal val NeutralFace: ImageVector by lazy {
     ImageVector.Builder("NeutralFace", 24.dp, 24.dp, 24f, 24f).apply {
         path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f) {
             moveTo(12f, 3f)
