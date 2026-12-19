@@ -73,6 +73,33 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.dataStore.edit { it[introSeenKey] = seen }
     }
 
+    private val pendingProfileUidKey = stringPreferencesKey("pending_profile_uid")
+    private val pendingProfileUsernameKey = stringPreferencesKey("pending_profile_username")
+    private val pendingProfileEmailKey = stringPreferencesKey("pending_profile_email")
+
+    /**
+     * A profile entered at registration whose saving to the database has not been confirmed yet,
+     * with the account it belongs to; null if there is none.
+     */
+    val pendingProfile: Flow<PendingProfile?> = context.dataStore.data.map { prefs ->
+        val uid = prefs[pendingProfileUidKey] ?: return@map null
+        PendingProfile(uid, UserProfile(prefs[pendingProfileUsernameKey].orEmpty(), prefs[pendingProfileEmailKey].orEmpty()))
+    }
+
+    suspend fun setPendingProfile(pending: PendingProfile?) {
+        context.dataStore.edit {
+            if (pending == null) {
+                it.remove(pendingProfileUidKey)
+                it.remove(pendingProfileUsernameKey)
+                it.remove(pendingProfileEmailKey)
+            } else {
+                it[pendingProfileUidKey] = pending.uid
+                it[pendingProfileUsernameKey] = pending.profile.username
+                it[pendingProfileEmailKey] = pending.profile.email
+            }
+        }
+    }
+
     private val movingBackgroundKey = booleanPreferencesKey("moving_background")
     private val splashKey = booleanPreferencesKey("splash_animation")
     private val entranceKey = booleanPreferencesKey("card_entrance")

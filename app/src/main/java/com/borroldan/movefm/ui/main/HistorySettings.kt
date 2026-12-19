@@ -129,11 +129,11 @@ fun HistorySettings(onReconnectSpotify: () -> Unit, viewModel: HistorySettingsVi
     ExpandableCard(
         "settings_history",
         stringResource(R.string.history_settings_title),
-        stringResource(
-            R.string.history_summary,
-            stringResource(if (live) R.string.settings_on else R.string.settings_off),
-            stringResource(R.string.minutes_short, interval),
-        ),
+        if (live) {
+            stringResource(R.string.history_summary_live, stringResource(R.string.minutes_short, interval))
+        } else {
+            stringResource(R.string.history_summary, stringResource(R.string.settings_off), stringResource(R.string.minutes_short, interval))
+        },
         Modifier.entrance(3),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +151,12 @@ fun HistorySettings(onReconnectSpotify: () -> Unit, viewModel: HistorySettingsVi
                 Text(stringResource(R.string.reconnect_spotify))
             }
         }
-        TitleWithInfo(stringResource(R.string.sync_interval), stringResource(R.string.sync_interval_note), style = MaterialTheme.typography.bodyLarge)
+        // With live tracking on, the regular check only fills gaps; the wording says so.
+        TitleWithInfo(
+            stringResource(if (live) R.string.sync_interval_backup else R.string.sync_interval),
+            stringResource(if (live) R.string.sync_interval_backup_note else R.string.sync_interval_note),
+            style = MaterialTheme.typography.bodyLarge,
+        )
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsRepository.SYNC_INTERVALS.forEach { minutes ->
                 FilterChip(

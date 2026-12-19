@@ -20,9 +20,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -41,6 +44,25 @@ private val CLIENT_ID_FORMAT = Regex("[0-9a-fA-F]{32}")
 class SpotifyAuthException(message: String) : Exception(message)
 
 /**
+ * The tokens this device should keep while [uid] is logged in (null: nobody is), given the local
+ * copy and the refresh token stored with the account ([stored]); null means none. Tokens of another
+ * account are dropped. After logging out, only a rotated token that has not reached its owner's
+ * account yet is kept, bound to that owner.
+ */
+internal fun syncedTokens(uid: String?, local: SpotifyTokens?, stored: String?): SpotifyTokens? {
+    if (uid == null) return local?.takeIf { it.pendingUpload && it.ownerUid != null }
+    // Tokens from older builds have no owner: they belong to whoever is logged in now.
+    val mine = local?.takeIf { it.ownerUid == null || it.ownerUid == uid }?.copy(ownerUid = uid)
+    return when {
+        // This device holds a newer, rotated token that it could not upload yet.
+        mine?.pendingUpload == true -> mine
+        stored == null -> null
+        stored == mine?.refreshToken -> mine
+        else -> SpotifyTokens(stored, ownerUid = uid)
+    }
+}
+
+/**
  * Pairs the Move.fm account with one Spotify account, using the Authorization Code flow with
  * PKCE, so the app needs no client secret. The Spotify auth library signs in through the
  * installed Spotify app, or falls back to the browser when the app is missing.
@@ -57,8 +79,16 @@ class SpotifyAuthRepository @Inject constructor(
     /** Spotify client IDs are 32 hex digits; this also rejects placeholders such as YOUR_CLIENT_ID. */
     val isConfigured: Boolean get() = CLIENT_ID_FORMAT.matches(BuildConfig.SPOTIFY_CLIENT_ID)
 
-    /** The refresh token is what lets the app keep access, so it marks the account as connected. */
-    val isConnected: Flow<Boolean> = tokenStore.tokens.map { it != null }.distinctUntilChanged()
+    /**
+     * The refresh token is what lets the app keep access, so it marks the account as connected; only
+     * tokens of the logged-in account count.
+     */
+    val isConnected: Flow<Boolean> = combine(tokenStore.tokens, loggedInUid()) { tokens, uid ->
+        tokens != null && uid != null && (tokens.ownerUid == null || tokens.ownerUid == uid)
+    }.distinctUntilChanged()
+
+    /** The logged-in Move.fm account, null if nobody is logged in. */
+    val currentUid: String? get() = auth.currentUser?.uid
 
     fun authorizationRequest(pkce: PKCEInformation, state: String): AuthorizationRequest =
         AuthorizationRequest.Builder(
@@ -89,7 +119,7 @@ class SpotifyAuthRepository @Inject constructor(
         }
         // Saved locally first, so the database echo of the same token is a no-op.
         tokenStore.save(
-            SpotifyTokens(refreshToken, response.accessToken, System.currentTimeMillis() + response.expiresIn * 1000L),
+            SpotifyTokens(refreshToken, response.accessToken, System.currentTimeMillis() + response.expiresIn * 1000L, ownerUid = uid),
         )
         try {
             withTimeout(DATABASE_TIMEOUT_MS) {
@@ -119,9 +149,13 @@ class SpotifyAuthRepository @Inject constructor(
         }
     }
 
-    /** Spotify may replace the refresh token on refresh; the new one must reach the other devices. */
-    suspend fun storeRotatedRefreshToken(refreshToken: String) {
-        val uid = auth.currentUser?.uid ?: return
+    /**
+     * Spotify may replace the refresh token on refresh; the new one must reach the other devices. It
+     * is stored only with the account it belongs to ([ownerUid]); otherwise this fails and it waits.
+     */
+    suspend fun storeRotatedRefreshToken(refreshToken: String, ownerUid: String?) {
+        val uid = auth.currentUser?.uid ?: throw SpotifyAuthException("not logged in")
+        if (ownerUid != null && ownerUid != uid) throw SpotifyAuthException("the token belongs to another account")
         withTimeout(DATABASE_TIMEOUT_MS) { spotifyNode(uid).child("refreshToken").setValue(refreshToken).await() }
     }
 
@@ -135,14 +169,13 @@ class SpotifyAuthRepository @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun keepInSync() {
         loggedInUid()
-            .flatMapLatest { uid -> if (uid == null) flowOf(null) else storedRefreshToken(uid) }
-            .collectLatest { refreshToken ->
+            .flatMapLatest { uid -> if (uid == null) flowOf(null to null) else storedRefreshToken(uid).map { uid to it } }
+            .collectLatest { (uid, refreshToken) ->
                 val local = tokenStore.tokens.first()
+                val wanted = syncedTokens(uid, local, refreshToken)
                 when {
-                    // This device holds a newer, rotated token that it could not upload yet.
-                    local?.pendingUpload == true -> Unit
-                    refreshToken == null -> if (local != null) tokenStore.clear()
-                    refreshToken != local?.refreshToken -> tokenStore.save(SpotifyTokens(refreshToken))
+                    wanted == null -> if (local != null) tokenStore.clear()
+                    wanted != local -> tokenStore.save(wanted)
                 }
             }
     }
@@ -172,22 +205,10 @@ class SpotifyAuthRepository @Inject constructor(
     }.distinctUntilChanged()
 
     /** Emits nothing while the database is unreachable, so the local copy keeps working offline. */
-    private fun storedRefreshToken(uid: String): Flow<String?> = callbackFlow {
-        val node = spotifyNode(uid).child("refreshToken")
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(snapshot.getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
-            }
-        }
-        node.addValueEventListener(listener)
-        awaitClose { node.removeEventListener(listener) }
+    private fun storedRefreshToken(uid: String): Flow<String?> = flow {
+        // Looked up when collected, so that a missing database URL is caught below as well.
+        emitAll(spotifyNode(uid).child("refreshToken").values { it.getValue(String::class.java) })
     }.catch { /* Leave the local copy as it is if the database refuses access. */ }
 
-    // Looked up lazily: getInstance() throws if the project has no database URL configured.
-    private fun spotifyNode(uid: String) =
-        FirebaseDatabase.getInstance().getReference("Users").child(uid).child("spotify")
+    private fun spotifyNode(uid: String) = userNode(uid).child("spotify")
 }

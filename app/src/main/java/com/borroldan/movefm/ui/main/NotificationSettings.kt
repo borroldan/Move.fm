@@ -83,8 +83,8 @@ class NotificationSettingsViewModel @Inject constructor(
 
 /**
  * The daily reminder: on or off, and at what time. On Android 13 and later, turning it on asks for
- * permission to notify; if notifications are blocked, a note says so and leads to the phone's
- * settings.
+ * permission to notify; if notifications are blocked (or the user refused), a note says so and leads
+ * to the phone's settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,11 +94,15 @@ fun NotificationSettings(viewModel: NotificationSettingsViewModel = hiltViewMode
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(viewModel.allowed()) }
     var choosingTime by rememberSaveable { mutableStateOf(false) }
+    // Refused at the prompt. After two refusals Android no longer shows it and refuses at once, so
+    // without the note below the switch would seem to do nothing.
+    var refused by rememberSaveable { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // The user may change the permission in the phone's settings and come back.
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { allowed = viewModel.allowed() } }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         allowed = viewModel.allowed()
+        refused = !granted
         if (granted) viewModel.setEnabled(true)
     }
 
@@ -141,7 +145,7 @@ fun NotificationSettings(viewModel: NotificationSettingsViewModel = hiltViewMode
                 Text(time, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
-        if (!allowed && (enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)) {
+        if (!allowed && (enabled || refused || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)) {
             Text(stringResource(R.string.notifications_blocked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = {
                 val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

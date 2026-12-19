@@ -1,5 +1,6 @@
 package com.borroldan.movefm.ui.home
 
+import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
@@ -14,31 +15,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
-import com.borroldan.movefm.ui.theme.ReadableWidth
-import com.borroldan.movefm.ui.theme.ShimmerLines
-import com.borroldan.movefm.ui.theme.TwoColumnWidth
-import com.borroldan.movefm.ui.theme.burst
-import com.borroldan.movefm.ui.theme.entrance
-import com.borroldan.movefm.ui.theme.readableWidth
-import com.borroldan.movefm.ui.theme.rememberReveal
-import com.borroldan.movefm.ui.theme.settleIn
-import kotlinx.coroutines.launch
-import com.borroldan.movefm.ui.theme.GlassCard
-import android.net.Uri
-import com.borroldan.movefm.ui.common.Expandable
-import com.borroldan.movefm.ui.common.InfoButton
-import com.borroldan.movefm.ui.common.TitleWithInfo
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,11 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,11 +50,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,11 +66,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,17 +86,31 @@ import coil.compose.AsyncImage
 import com.borroldan.movefm.R
 import com.borroldan.movefm.data.home.DailyPick
 import com.borroldan.movefm.data.home.Feedback
-import com.borroldan.movefm.data.home.GENRE_LISTENS
 import com.borroldan.movefm.data.home.Forgotten
+import com.borroldan.movefm.data.home.GENRE_LISTENS
 import com.borroldan.movefm.data.home.GoalType
 import com.borroldan.movefm.data.home.PickListened
 import com.borroldan.movefm.data.home.PickStatus
 import com.borroldan.movefm.data.home.Suggestion
 import com.borroldan.movefm.data.home.WeekGoals
+import com.borroldan.movefm.ui.common.ArtistPlaceholder
+import com.borroldan.movefm.ui.common.Expandable
+import com.borroldan.movefm.ui.common.InfoButton
+import com.borroldan.movefm.ui.common.TitleWithInfo
+import com.borroldan.movefm.ui.theme.GlassCard
+import com.borroldan.movefm.ui.theme.ReadableWidth
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import com.borroldan.movefm.ui.theme.TwoColumnWidth
+import com.borroldan.movefm.ui.theme.burst
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.theme.readableWidth
+import com.borroldan.movefm.ui.theme.rememberReveal
+import com.borroldan.movefm.ui.theme.settleIn
 import java.text.NumberFormat
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(onExplore: (String?) -> Unit, viewModel: HomeViewModel = hiltViewModel()) {
@@ -430,11 +430,17 @@ private fun ListenedRow(done: Boolean, text: String) {
     }
 }
 
+/**
+ * Opens a web link. Some links come from other services' answers (Wikipedia's page address), so
+ * only http(s) links are opened: another scheme could start some other app on the phone.
+ */
 @Composable
 internal fun openLink(): (String?) -> Unit {
     val handler = LocalUriHandler.current
-    return { url -> if (url != null) runCatching { handler.openUri(url) } }
+    return { url -> if (url != null && isWebLink(url)) runCatching { handler.openUri(url) } }
 }
+
+internal fun isWebLink(url: String): Boolean = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
 @Composable
 internal fun LinkRow(item: Suggestion, subtitle: String?, round: Boolean) {
@@ -471,10 +477,11 @@ private fun AlbumTile(album: Suggestion, modifier: Modifier) {
 @Composable
 internal fun Cover(image: String?, modifier: Modifier, round: Boolean) {
     val shaped = modifier.clip(if (round) CircleShape else RoundedCornerShape(6.dp))
-    if (image != null) {
-        AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = shaped)
-    } else {
-        Box(shaped.background(MaterialTheme.colorScheme.surfaceVariant))
+    when {
+        image != null -> AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = shaped)
+        // Round covers are always artists.
+        round -> ArtistPlaceholder(modifier)
+        else -> Box(shaped.background(MaterialTheme.colorScheme.surfaceVariant))
     }
 }
 

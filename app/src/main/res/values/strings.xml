@@ -27,6 +27,7 @@
     <string name="reminder_summary_on">Daily reminder at %s</string>
     <string name="reminder_summary_off">Daily reminder off</string>
     <string name="history_summary">Live tracking %1$s · checks every %2$s</string>
+    <string name="history_summary_live">Live tracking on · backup check every %1$s</string>
     <string name="import_title">Earlier listens</string>
     <string name="home_listened_summary">Genre %1$s · Artist %2$s · Albums %3$s</string>
     <string name="home_listened_summary_no_albums">Genre %1$s · Artist %2$s</string>
@@ -61,6 +62,8 @@
     <string name="history_settings_title">Listening history</string>
     <string name="sync_interval">Check Spotify for new listens every</string>
     <string name="minutes_short">%d min</string>
+    <string name="sync_interval_backup">Backup check for missed listens every</string>
+    <string name="sync_interval_backup_note">Live tracking saves your listens as they play. This check copies Spotify\'s list of your last 50 listens to fill any gaps, for example after a phone restart before you open Move.fm, or if Android stops live tracking. Listens that are already saved are not counted twice. Android may delay checks to save battery.</string>
     <string name="sync_interval_note">Spotify only keeps your last 50 listens, so with long gaps between checks older ones can be missed. Android may delay checks to save battery.</string>
     <string name="import_history_explanation">Import your earlier listens from your Spotify data download (Spotify account → Privacy settings → Download your data). Select the ZIP file or the streaming history JSON files. Streams shorter than 30 seconds are not imported.</string>
     <string name="import_history">Import Spotify history</string>

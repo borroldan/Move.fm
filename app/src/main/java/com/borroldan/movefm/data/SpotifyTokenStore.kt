@@ -25,6 +25,11 @@ data class SpotifyTokens(
     val expiresAtMs: Long = 0,
     /** True while a refresh token rotated by Spotify has not reached the database yet. */
     val pendingUpload: Boolean = false,
+    /**
+     * The Move.fm account (Firebase user ID) these tokens belong to, so they are never used for or
+     * uploaded to another account logged in on the same phone. Null for tokens saved by older builds.
+     */
+    val ownerUid: String? = null,
 )
 
 /** Device-local copy of the Spotify tokens, encrypted with a Keystore key. */
@@ -60,6 +65,7 @@ class SpotifyTokenStore @Inject constructor(
         .put("access_token", tokens.accessToken)
         .put("expires_at_ms", tokens.expiresAtMs)
         .put("pending_upload", tokens.pendingUpload)
+        .put("owner_uid", tokens.ownerUid)
         .toString()
 
     private fun decode(json: String) = JSONObject(json).let {
@@ -68,6 +74,7 @@ class SpotifyTokenStore @Inject constructor(
             accessToken = it.optString("access_token").ifEmpty { null },
             expiresAtMs = it.optLong("expires_at_ms"),
             pendingUpload = it.optBoolean("pending_upload"),
+            ownerUid = it.optString("owner_uid").ifEmpty { null },
         )
     }
 }
