@@ -28,3 +28,6 @@ secrets.properties
 
 # Kotlin compiler logs
 .kotlin/
+
+# Made-up listening history from tools/fake_history.py, and real Spotify downloads
+Streaming_History_*.json

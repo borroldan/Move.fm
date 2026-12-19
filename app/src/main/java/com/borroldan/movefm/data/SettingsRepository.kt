@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -43,6 +44,24 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun setLiveTracking(enabled: Boolean) {
         context.dataStore.edit { it[liveTrackingKey] = enabled }
+    }
+
+    private val startPageKey = stringPreferencesKey("start_page")
+
+    /** The route of the page shown when the app opens; null means the home page. */
+    val startPage: Flow<String?> = context.dataStore.data.map { it[startPageKey] }
+
+    suspend fun setStartPage(route: String) {
+        context.dataStore.edit { it[startPageKey] = route }
+    }
+
+    private val swipePagesKey = booleanPreferencesKey("swipe_pages")
+
+    /** Whether the main pages can be switched by swiping left and right; on unless turned off. */
+    val swipePages: Flow<Boolean> = context.dataStore.data.map { it[swipePagesKey] ?: true }
+
+    suspend fun setSwipePages(enabled: Boolean) {
+        context.dataStore.edit { it[swipePagesKey] = enabled }
     }
 
     companion object {

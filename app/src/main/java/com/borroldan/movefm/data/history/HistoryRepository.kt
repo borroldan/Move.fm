@@ -18,6 +18,7 @@ import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.Query
 import com.google.firebase.database.ValueEventListener
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -86,12 +87,40 @@ class HistoryRepository @Inject constructor(
         plays.size
     }
 
-    /** The newest [limit] plays, newest first, updated live. */
-    fun recentPlays(limit: Int): Flow<List<Play>> = callbackFlow {
-        val query = userNode().child("history").orderByKey().limitToLast(limit)
+    /**
+     * The newest [limit] plays, newest first, updated live; with [before], the newest ones played
+     * before that time (for jumping back to a month).
+     */
+    fun recentPlays(limit: Int, before: Long? = null): Flow<List<Play>> = callbackFlow {
+        val ordered = userNode().child("history").orderByKey()
+        val query = (before?.let { ordered.endBefore(Play.keyOf(it)) } ?: ordered).limitToLast(limit)
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 trySend(snapshot.children.mapNotNull(::readPlay).reversed())
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                close(error.toException())
+            }
+        }
+        query.addValueEventListener(listener)
+        awaitClose { query.removeEventListener(listener) }
+    }
+
+    /** The oldest [limit] plays from [start] on, newest first, updated live. */
+    fun playsFrom(start: Long, limit: Int): Flow<List<Play>> =
+        listen(userNode().child("history").orderByKey().startAt(Play.keyOf(start)).limitToFirst(limit)) { snapshot ->
+            snapshot.children.mapNotNull(::readPlay).reversed()
+        }
+
+    /** The time of the oldest listen, or null if there is none; updated live, for example after an import. */
+    fun firstPlayedAt(): Flow<Long?> =
+        listen(userNode().child("history").orderByKey().limitToFirst(1)) { it.children.firstOrNull()?.key?.toLongOrNull() }
+
+    private fun <T> listen(query: Query, read: (DataSnapshot) -> T): Flow<T> = callbackFlow {
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                trySend(read(snapshot))
             }
 
             override fun onCancelled(error: DatabaseError) {

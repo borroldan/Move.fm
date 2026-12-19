@@ -1,23 +1,26 @@
 package com.borroldan.movefm.ui.main
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +33,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.borroldan.movefm.BuildConfig
 import com.borroldan.movefm.R
+import com.borroldan.movefm.ui.MainTab
 
 /** Placeholder for screens whose data source is not built yet. */
 @Composable
@@ -94,6 +99,10 @@ private fun SpotifySection(viewModel: ProfileViewModel) {
 fun SettingsScreen(
     darkTheme: Boolean,
     onDarkModeChange: (Boolean) -> Unit,
+    startPage: MainTab,
+    onStartPageChange: (MainTab) -> Unit,
+    swipePages: Boolean,
+    onSwipePagesChange: (Boolean) -> Unit,
     onReconnectSpotify: () -> Unit,
     onLogOut: () -> Unit,
 ) {
@@ -105,7 +114,29 @@ fun SettingsScreen(
             Text(stringResource(R.string.dark_mode))
             Switch(checked = darkTheme, onCheckedChange = onDarkModeChange)
         }
+        PageSettings(startPage, onStartPageChange, swipePages, onSwipePagesChange)
         HistorySettings(onReconnectSpotify)
         Button(onClick = onLogOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.log_out)) }
+        // Only in test builds, last and set apart, so it is not taken for part of the app.
+        if (BuildConfig.DEBUG) DeveloperSettings()
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PageSettings(startPage: MainTab, onStartPageChange: (MainTab) -> Unit, swipe: Boolean, onSwipeChange: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.pages_settings_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.start_page))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MainTab.entries.forEach { tab ->
+                FilterChip(selected = tab == startPage, onClick = { onStartPageChange(tab) }, label = { Text(stringResource(tab.label)) })
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.swipe_pages), modifier = Modifier.weight(1f))
+            Switch(checked = swipe, onCheckedChange = onSwipeChange)
+        }
+    }
+}
+

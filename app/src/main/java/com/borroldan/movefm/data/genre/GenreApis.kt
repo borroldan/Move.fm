@@ -1,8 +1,11 @@
 package com.borroldan.movefm.data.genre
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -39,6 +42,25 @@ data class MbUrlResponse(val relations: List<MbRelation> = emptyList())
 
 @Serializable
 data class MbRelation(val artist: MbId? = null)
+
+/**
+ * ListenBrainz (https://api.listenbrainz.org/), the open listening statistics of the MetaBrainz
+ * Foundation; it uses MusicBrainz IDs. No key is needed, at most about one request per second.
+ */
+interface ListenBrainzApi {
+    /** How many listens and listeners each artist has; unknown artists have null counts. */
+    @POST("1/popularity/artist")
+    suspend fun artistPopularity(@Body body: LbArtistIds): List<LbArtistPopularity>
+}
+
+@Serializable
+data class LbArtistIds(@SerialName("artist_mbids") val artistMbids: List<String>)
+
+@Serializable
+data class LbArtistPopularity(
+    @SerialName("artist_mbid") val mbid: String,
+    @SerialName("total_user_count") val listeners: Long? = null,
+)
 
 /** The Wikidata query service (https://query.wikidata.org/). */
 interface WikidataApi {

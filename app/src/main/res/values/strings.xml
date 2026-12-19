@@ -16,7 +16,6 @@
     <string name="log_out">Log out</string>
     <string name="dark_mode">Dark mode</string>
     <string name="fill_all_fields">Please fill in all fields</string>
-    <string name="home_empty">Recommendations will appear here.</string>
     <string name="profile_unavailable">Profile details could not be loaded.</string>
     <string name="spotify_connect">Connect Spotify</string>
     <string name="spotify_connect_explanation">Move.fm needs your Spotify listening history for this page. Connect your Spotify account to continue.</string>
@@ -129,8 +128,8 @@
     <string name="stats_genres_tap">Tap the chart to see a period.</string>
     <string name="stats_no_genre_share">%1$s of listens in this period have no genre data.</string>
     <plurals name="stats_pending_genres">
-        <item quantity="one">%d listen is still being looked up.</item>
-        <item quantity="other">%d listens are still being looked up.</item>
+        <item quantity="one">The genres of %d listen are still being looked up.</item>
+        <item quantity="other">The genres of %d listens are still being looked up.</item>
     </plurals>
     <string name="stats_no_genres">No genres known for this period yet.</string>
 
@@ -147,7 +146,7 @@
     <string name="stats_new_help">never heard before</string>
     <string name="stats_comfort_history">Since you started</string>
     <string name="stats_comfort_since_start">Outside your comfort zone: %1$s at the start, %2$s lately.</string>
-    <string name="stats_versus_start">vs. the start</string>
+    <string name="stats_versus_start">the start</string>
     <string name="stats_comfort_unavailable">The comfort zone needs earlier listening to compare with.</string>
 
     <string name="stats_top">Top</string>
@@ -172,4 +171,109 @@
     <string name="stats_before_decade">Before %1$d</string>
     <string name="stats_unknown_year">%1$s of listens have no known release year.</string>
     <string name="stats_usual_marker">The thin mark shows your usual share.</string>
+    <string name="offline_note">No internet connection. Listens aren\'t recorded until you\'re back online.</string>
+    <string name="history_latest_title">Latest listens</string>
+    <string name="history_back_to_latest">Latest</string>
+    <string name="history_jump">Jump to</string>
+    <string name="history_jump_title">Jump to a month</string>
+    <string name="history_previous_year">Previous year</string>
+    <string name="history_next_year">Next year</string>
+    <string name="history_whole_year">All of %1$d</string>
+    <string name="history_cancel">Cancel</string>
+    <string name="stats_refresh">Refresh</string>
+    <string name="pages_settings_title">Pages</string>
+    <string name="start_page">Page to open when the app starts</string>
+    <string name="swipe_pages">Switch pages by swiping left and right</string>
+    <string name="home_pick_title">Today\'s genre</string>
+    <string name="home_pick_preparing">Picking today\'s genre… This happens in the background, so you can keep using the app.</string>
+    <string name="home_pick_failed">Today\'s pick could not be loaded.</string>
+    <string name="home_pick_no_genres">Today\'s genre will appear once the genres of your listens are known.</string>
+    <string name="home_pick_nothing">No genre at your current distance could be prepared today.</string>
+    <string name="home_pick_unreachable">The music databases could not be reached today.</string>
+    <string name="home_try_again">Try again</string>
+    <string name="home_pick_path">How it connects to your music: %1$s</string>
+    <string name="home_pick_artist">An artist you haven\'t listened to</string>
+    <string name="home_listeners">%1$s listeners on ListenBrainz</string>
+    <string name="home_pick_albums">Albums to try</string>
+    <string name="home_pick_playlist">A playlist to start with</string>
+    <string name="home_playlist_by">by %1$s</string>
+    <string name="home_open_spotify">Open in Spotify</string>
+    <string name="home_listened_title">Listened since the pick</string>
+    <plurals name="home_listened_genre">
+        <item quantity="one">The genre: %d song</item>
+        <item quantity="other">The genre: %d songs</item>
+    </plurals>
+    <string name="home_listened_genre_none">The genre: not yet</string>
+    <plurals name="home_listened_artist">
+        <item quantity="one">The artist: %d song</item>
+        <item quantity="other">The artist: %d songs</item>
+    </plurals>
+    <string name="home_listened_artist_none">The artist: not yet</string>
+    <string name="home_listened_albums">Albums played from: %1$d of %2$d</string>
+    <string name="home_listened_note">Counted from your listening history while this pick is the current one (at most a week). Genres appear once the songs are tagged.</string>
+    <string name="home_feedback_question">How do you like it?</string>
+    <string name="home_feedback_like">I like this</string>
+    <string name="home_feedback_neutral">Neutral</string>
+    <string name="home_feedback_dislike">Not for me</string>
+    <string name="home_feedback_like_note">Glad you like it! Tomorrow\'s genre will be a little further from your usual music.</string>
+    <string name="home_feedback_neutral_note">Noted. Tomorrow\'s genre will be about as far from your usual music.</string>
+    <string name="home_feedback_dislike_note">Thanks for telling. Tomorrow\'s genre will be closer to what you know.</string>
+    <string name="home_level">Stretch level: %1$.1f</string>
+    <string name="home_level_record">Stretch level: %1$.1f · picks liked lately: %2$d of %3$d</string>
+    <string name="home_week_title">This week</string>
+    <string name="home_week_failed">This week\'s numbers could not be loaded.</string>
+    <string name="home_week_summary">%1$s, %2$s, %3$s of listening so far.</string>
+    <plurals name="home_new_artists">
+        <item quantity="one">%d new artist</item>
+        <item quantity="other">%d new artists</item>
+    </plurals>
+    <plurals name="home_new_genres">
+        <item quantity="one">%d new genre</item>
+        <item quantity="other">%d new genres</item>
+    </plurals>
+    <string name="home_minutes">%1$d min</string>
+    <string name="home_hours_minutes">%1$d h %2$d min</string>
+    <string name="home_last_week_goals">Goals reached last week: %1$d of %2$d</string>
+    <string name="home_goals_prompt">Set yourself goals for this week?</string>
+    <string name="home_goals_choose">Choose goals</string>
+    <string name="home_goals_skip">Not this week</string>
+    <string name="home_goals_none">No goals this week.</string>
+    <string name="home_goals_change">Change goals</string>
+    <string name="home_goal_done">Reached</string>
+    <string name="home_goal_value">%1$s / %2$s</string>
+    <string name="home_goals_title">This week\'s goals</string>
+    <string name="home_goals_help">Pick the goals you want and set a target for each. The suggestion is a little above your own weekly average.</string>
+    <string name="home_goal_average">Your average: %1$s a week</string>
+    <string name="home_goal_no_average">No average yet</string>
+    <string name="home_goal_target">Target:</string>
+    <string name="home_goals_save">Save</string>
+    <string name="goal_new_genres">New genres</string>
+    <string name="goal_new_artists">New artists</string>
+    <string name="goal_variety">Genre variety (effective number of genres)</string>
+    <string name="goal_outside_comfort">Listening outside your usual genres</string>
+    <string name="goal_daily_picks">Daily picks tried</string>
+    <string name="home_rediscover_title">Rediscover</string>
+    <plurals name="home_rediscover_listens">
+        <item quantity="one">%1$d listen, the last in %2$s</item>
+        <item quantity="other">%1$d listens, the last in %2$s</item>
+    </plurals>
+    <string name="home_rediscover_album">Most played: %1$s</string>
+    <string name="home_rediscover_genre">Genre: %1$s</string>
+    <string name="dev_title">For developers only</string>
+    <string name="dev_intro">This is a test build of Move.fm. This card holds tools the developers use for testing; they are not part of the app and you do not need them.</string>
+    <string name="dev_show">Show developer tools</string>
+    <string name="dev_hide">Hide developer tools</string>
+    <string name="dev_date_active">A test date is on: the Home page shows %1$s instead of today (days ahead: %2$d). Open the developer tools and tap “Real date” to go back.</string>
+    <string name="home_test_date">Test date: %1$s. The Home page is showing a simulated day, not today. You can go back to today in Settings, under “For developers only”.</string>
+    <string name="dev_note">Moving the date makes a new pick for each simulated day. Simulated days are stored apart from the real picks (discoverySimulated) and begin like a new user\'s: the start level is estimated from your listening, with faster first steps. Listening and statistics keep the real date.</string>
+    <string name="dev_date">Home page date: %1$s (days ahead of the real date: %2$d)</string>
+    <string name="dev_plus_one">+1 day</string>
+    <string name="dev_plus_week">+7 days</string>
+    <string name="dev_plus_gap">+15 days</string>
+    <string name="dev_real_date">Real date</string>
+    <string name="dev_delete">Delete simulated days</string>
+    <string name="dev_delete_confirm">Delete the picks, ratings and goals of the simulated days? The real ones stay. This cannot be undone.</string>
+    <string name="dev_delete_yes">Delete</string>
+    <string name="dev_deleted">Simulated days deleted</string>
+    <string name="home_sources">Genre map: Wikidata, MusicBrainz. Listener counts: ListenBrainz. Music: Spotify.</string>
 </resources>

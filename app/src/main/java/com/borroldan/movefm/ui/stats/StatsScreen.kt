@@ -102,7 +102,7 @@ fun StatsScreen(viewModel: StatsViewModel = hiltViewModel()) {
             }
             is StatsUiState.Loaded -> {
                 LaunchedEffect(s.report) { viewModel.loadArtistImages(s.report.topArtists.mapNotNull { it.artistId }) }
-                StatsContent(s.report, includeNoGenre, viewModel::setIncludeNoGenre, artistImages)
+                StatsContent(s.report, includeNoGenre, viewModel::setIncludeNoGenre, artistImages, viewModel::reload)
             }
         }
     }
@@ -186,6 +186,7 @@ private fun StatsContent(
     includeNoGenre: Boolean,
     onIncludeNoGenre: (Boolean) -> Unit,
     artistImages: Map<String, String>,
+    onRefresh: () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -199,7 +200,7 @@ private fun StatsContent(
         }
         item { ExplorationCard(report) }
         item { ListeningCard(report) }
-        item { GenresCard(report, includeNoGenre, onIncludeNoGenre) }
+        item { GenresCard(report, includeNoGenre, onIncludeNoGenre, onRefresh) }
         item { ComfortCard(report) }
         item { TopCard(report, artistImages) }
         item { ProfileCard(report) }
@@ -435,7 +436,7 @@ private fun barLabels(report: StatsReport): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GenresCard(report: StatsReport, includeNoGenre: Boolean, onIncludeNoGenre: (Boolean) -> Unit) {
+private fun GenresCard(report: StatsReport, includeNoGenre: Boolean, onIncludeNoGenre: (Boolean) -> Unit, onRefresh: () -> Unit) {
     StatsCard(stringResource(R.string.stats_genres)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.stats_include_no_genre), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -483,7 +484,8 @@ private fun GenresCard(report: StatsReport, includeNoGenre: Boolean, onIncludeNo
                 }
             }
             val labels = trendLabels(report.trendPeriods)
-            var selected by rememberSelection(report.period to includeNoGenre)
+            // Kept when the switch is flipped: the same periods are shown either way.
+            var selected by rememberSelection(report.period)
             GenreTrendChart(report.genreTrend, colors, names, labels, selected, onSelect = { selected = it })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 names.forEachIndexed { i, name -> LegendItem(colors[i], name) }
@@ -503,11 +505,15 @@ private fun GenresCard(report: StatsReport, includeNoGenre: Boolean, onIncludeNo
             )
         }
         if (report.pendingGenres > 0) {
-            Text(
-                pluralStringResource(R.plurals.stats_pending_genres, report.pendingGenres, report.pendingGenres),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.stats_pending_genres, report.pendingGenres, report.pendingGenres),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRefresh) { Text(stringResource(R.string.stats_refresh)) }
+            }
         }
     }
 }

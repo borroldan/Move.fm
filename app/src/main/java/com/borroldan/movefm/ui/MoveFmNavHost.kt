@@ -1,70 +1,109 @@
 package com.borroldan.movefm.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.borroldan.movefm.R
 import com.borroldan.movefm.ui.auth.LoginScreen
 import com.borroldan.movefm.ui.auth.RegisterScreen
 import com.borroldan.movefm.ui.history.HistoryScreen
-import com.borroldan.movefm.ui.stats.StatsScreen
-import com.borroldan.movefm.ui.main.EmptyScreen
+import com.borroldan.movefm.ui.home.HomeScreen
+import com.borroldan.movefm.ui.main.ConnectivityViewModel
+import com.borroldan.movefm.ui.main.OfflineNote
 import com.borroldan.movefm.ui.main.ProfileScreen
 import com.borroldan.movefm.ui.main.SettingsScreen
 import com.borroldan.movefm.ui.main.SettingsViewModel
 import com.borroldan.movefm.ui.spotify.SpotifyGate
 import com.borroldan.movefm.ui.spotify.SpotifyViewModel
 import com.borroldan.movefm.ui.spotify.rememberSpotifyConnect
+import com.borroldan.movefm.ui.stats.StatsScreen
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private const val LOGIN = "login"
 private const val REGISTER = "register"
-
-private enum class Tab(val route: String, val label: Int, val icon: ImageVector) {
-    HOME("home", R.string.tab_home, Icons.Default.Home),
-    HISTORY("history", R.string.tab_history, Icons.AutoMirrored.Filled.List),
-    STATISTICS("statistics", R.string.tab_statistics, Icons.Default.Star),
-    PROFILE("profile", R.string.tab_profile, Icons.Default.Person),
-    SETTINGS("settings", R.string.tab_settings, Icons.Default.Settings),
-}
+private const val MAIN = "main"
 
 @Composable
 fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
     val navController = rememberNavController()
-    val start = remember { if (settings.isLoggedIn) Tab.HOME.route else LOGIN }
-    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
-    // Created here, outside the NavHost, so one instance serves every tab.
+    val start = remember { if (settings.isLoggedIn) MAIN else LOGIN }
+
+    // Auth screens handle their own insets; the main pages get theirs from the Scaffold in MainPages.
+    NavHost(navController, startDestination = start) {
+        composable(LOGIN) {
+            LoginScreen(
+                onLoggedIn = { navController.replaceAll(MAIN) },
+                onRegisterClick = { navController.navigate(REGISTER) },
+            )
+        }
+        composable(REGISTER) {
+            RegisterScreen(
+                onRegistered = { navController.replaceAll(MAIN) },
+                onLoginClick = { navController.popBackStack() },
+            )
+        }
+        composable(MAIN) {
+            MainPages(settings, darkTheme, onLogOut = {
+                settings.logOut()
+                navController.replaceAll(LOGIN)
+            })
+        }
+    }
+}
+
+/** The five main pages side by side: the bottom bar picks one, and if the setting allows, so does swiping. */
+@Composable
+private fun MainPages(settings: SettingsViewModel, darkTheme: Boolean, onLogOut: () -> Unit) {
+    val startPage by settings.startPage.collectAsStateWithLifecycle()
+    // Wait for the setting, so the app does not open on one page and then jump to another.
+    val first = startPage ?: return
+    val swipe by settings.swipePages.collectAsStateWithLifecycle()
+    val pager = rememberPagerState(initialPage = first.ordinal) { MainTab.entries.size }
+    val scope = rememberCoroutineScope()
+    // Created here, so one instance serves every page.
     val spotify: SpotifyViewModel = hiltViewModel()
     val connectSpotify = rememberSpotifyConnect(spotify)
+    val connectivity: ConnectivityViewModel = hiltViewModel()
+    val isOnline by connectivity.isOnline.collectAsStateWithLifecycle()
+
+    fun open(tab: MainTab) = scope.launch {
+        // Next door slides over; farther pages are shown at once instead of sliding through the ones between.
+        if (abs(tab.ordinal - pager.currentPage) == 1) pager.animateScrollToPage(tab.ordinal) else pager.scrollToPage(tab.ordinal)
+    }
+    // Back first returns to the start page, as Back from a tab used to return to the home page.
+    BackHandler(enabled = pager.currentPage != first.ordinal) { open(first) }
 
     Scaffold(
         bottomBar = {
-            if (Tab.entries.any { it.route == currentRoute }) {
+            Column {
+                OfflineNote(visible = !isOnline)
                 NavigationBar {
-                    Tab.entries.forEach { tab ->
+                    MainTab.entries.forEach { tab ->
                         NavigationBarItem(
-                            selected = tab.route == currentRoute,
-                            onClick = { navController.openTab(tab) },
+                            selected = tab.ordinal == pager.targetPage,
+                            onClick = { open(tab) },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(stringResource(tab.label), maxLines = 1) },
                         )
@@ -73,53 +112,33 @@ fun MoveFmNavHost(settings: SettingsViewModel, darkTheme: Boolean) {
             }
         },
     ) { padding ->
-        // Auth screens handle their own insets.
-        val isAuth = currentRoute == LOGIN || currentRoute == REGISTER
-        Box(if (isAuth) Modifier else Modifier.padding(padding)) {
-            NavHost(navController, startDestination = start) {
-                composable(LOGIN) {
-                    LoginScreen(
-                        onLoggedIn = { navController.replaceAll(Tab.HOME.route) },
-                        onRegisterClick = { navController.navigate(REGISTER) },
-                    )
-                }
-                composable(REGISTER) {
-                    RegisterScreen(
-                        onRegistered = { navController.replaceAll(Tab.HOME.route) },
-                        onLoginClick = { navController.popBackStack() },
-                    )
-                }
-                // These tabs need the listening history, so they require a connected Spotify account.
-                composable(Tab.HOME.route) {
-                    SpotifyGate(spotify, connectSpotify) { EmptyScreen(R.string.home_empty) }
-                }
-                composable(Tab.HISTORY.route) {
-                    SpotifyGate(spotify, connectSpotify) { HistoryScreen() }
-                }
-                composable(Tab.STATISTICS.route) {
-                    SpotifyGate(spotify, connectSpotify) { StatsScreen() }
-                }
-                composable(Tab.PROFILE.route) { ProfileScreen() }
-                composable(Tab.SETTINGS.route) {
-                    SettingsScreen(
+        HorizontalPager(
+            state = pager,
+            userScrollEnabled = swipe,
+            key = { MainTab.entries[it].route },
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) { page ->
+            Box(Modifier.fillMaxSize()) {
+                // These pages need the listening history, so they require a connected Spotify account.
+                when (MainTab.entries[page]) {
+                    MainTab.HOME -> SpotifyGate(spotify, connectSpotify) { HomeScreen() }
+                    MainTab.HISTORY -> SpotifyGate(spotify, connectSpotify) { HistoryScreen() }
+                    MainTab.STATISTICS -> SpotifyGate(spotify, connectSpotify) { StatsScreen() }
+                    MainTab.PROFILE -> ProfileScreen()
+                    MainTab.SETTINGS -> SettingsScreen(
                         darkTheme = darkTheme,
                         onDarkModeChange = settings::setDarkMode,
+                        startPage = first,
+                        onStartPageChange = settings::setStartPage,
+                        swipePages = swipe,
+                        onSwipePagesChange = settings::setSwipePages,
                         onReconnectSpotify = connectSpotify,
-                        onLogOut = {
-                            settings.logOut()
-                            navController.replaceAll(LOGIN)
-                        },
+                        onLogOut = onLogOut,
                     )
                 }
             }
         }
     }
-}
-
-private fun NavHostController.openTab(tab: Tab) = navigate(tab.route) {
-    popUpTo(Tab.HOME.route) { saveState = true }
-    launchSingleTop = true
-    restoreState = true
 }
 
 /** Clears the whole back stack, so Back never returns across a login or logout. */

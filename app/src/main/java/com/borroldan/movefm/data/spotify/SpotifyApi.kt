@@ -36,7 +36,47 @@ interface SpotifyWebApi {
     /** One artist; used for the artist's picture on the statistics page. */
     @GET("v1/artists/{id}")
     suspend fun artist(@Header("Authorization") authorization: String, @Path("id") id: String): FullArtistObject
+
+    /** Search; [type] is "artist", "album" or "playlist". At most 10 results per type. */
+    @GET("v1/search")
+    suspend fun search(
+        @Header("Authorization") authorization: String,
+        @Query("q") query: String,
+        @Query("type") type: String,
+        @Query("limit") limit: Int = 10,
+    ): SearchResponse
 }
+
+@Serializable
+data class SearchResponse(
+    val artists: Page<FullArtistObject>? = null,
+    val albums: Page<SimpleAlbumObject>? = null,
+    /** Spotify may send null in place of a playlist it does not show. */
+    val playlists: Page<PlaylistObject?>? = null,
+)
+
+@Serializable
+data class Page<T>(val items: List<T> = emptyList())
+
+@Serializable
+data class SimpleAlbumObject(
+    val id: String,
+    val name: String,
+    val artists: List<ArtistObject> = emptyList(),
+    val images: List<ImageObject>? = null,
+    @SerialName("album_type") val albumType: String? = null,
+)
+
+@Serializable
+data class PlaylistObject(
+    val id: String,
+    val name: String,
+    val owner: PlaylistOwner? = null,
+    val images: List<ImageObject>? = null,
+)
+
+@Serializable
+data class PlaylistOwner(val id: String? = null, @SerialName("display_name") val displayName: String? = null)
 
 /** The Spotify Accounts service (https://accounts.spotify.com/). */
 interface SpotifyAccountsApi {

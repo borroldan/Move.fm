@@ -36,6 +36,12 @@ private const val YEARS_VERSION = 2
 private const val FIRST_SEEN_VERSION = 1
 
 /**
+ * Raise when the way genres are found changes, so that every listen is tagged again. 2: all sources
+ * are combined, and names take the genre map's spelling.
+ */
+private const val GENRES_VERSION = 2
+
+/**
  * Stores the genres of each listen and counts them per month, for the statistics.
  *
  * Database layout under Users/{uid}:
@@ -51,6 +57,8 @@ private const val FIRST_SEEN_VERSION = 1
  * - history/{playedAt}/originalYear: the year the song first came out, 0 if unknown
  * - trackGenres/{trackKey}/year: the earliest year Discogs knows for the song, 0 if none
  * - genreSync/yearsVersion: the rules the stored years were found with; older ones are found again
+ * - genreSync/genresVersion: the rules the stored genres were found with ([GENRES_VERSION]); older
+ *   ones are cleared with everything counted from them, and found again
  * - firstSeen/artists/{name}, firstSeen/genres/{genre}: the first listen of each (see [FirstSeenIndex]),
  *   updated as the pass walks the history; genreSync/firstSeenVersion rebuilds it when raised
  *
@@ -72,6 +80,10 @@ class GenreTagger @Inject constructor(
     }
 
     /** The song's original year (0 if unknown): the stored one, or found and stored now; null if a source failed. */
+    // Songs settled in the running genre pass (used only by it, under the mutex); the song list in the database stays the source.
+    private val songGenres = HashMap<String, GenreResult>()
+    private val songYears = HashMap<String, Int>()
+
     suspend fun originalYearOf(play: Play): Int? {
         play.originalYear?.let { return it }
         return mutex.withLock { addYear(userNode(), play) }
@@ -85,6 +97,7 @@ class GenreTagger @Inject constructor(
     suspend fun tagPending(deadline: Long): Boolean {
         val user = userNode()
         if (read(user.child("genreSync/yearsVersion")).getValue(Int::class.java) != YEARS_VERSION) resetYears(user)
+        if (read(user.child("genreSync/genresVersion")).getValue(Int::class.java) != GENRES_VERSION) resetGenres(user)
         if (read(user.child("genreSync/firstSeenVersion")).getValue(Int::class.java) != FIRST_SEEN_VERSION) {
             // Rebuilt by one more walk through the whole history.
             val reset = mapOf(FirstSeenIndex.PATH to null, "genreSync/cursor" to null, "genreSync/firstSeenVersion" to FIRST_SEEN_VERSION)
@@ -92,6 +105,9 @@ class GenreTagger @Inject constructor(
         }
         val seen = FirstSeenIndex.fromValue(read(user.child(FirstSeenIndex.PATH)).value)
         var cursor = read(user.child("genreSync/cursor")).getValue(String::class.java)
+        // Songs already settled in this pass: a big import repeats the same songs many times.
+        songGenres.clear()
+        songYears.clear()
         var done = 0
         var tagged = 0
         var dated = 0
@@ -120,14 +136,14 @@ class GenreTagger @Inject constructor(
                 if (play != null && play.genres == null) {
                     tagged++
                     if (System.currentTimeMillis() > deadline) return stopAt(user, cursor, seen)
-                    val result = mutex.withLock { tag(user, play, cursor = key) }
+                    val result = mutex.withLock { tag(user, play, cursor = key, fresh = snapshot) }
                     if (result is GenreResult.Failed) return stopAt(user, cursor, seen)
                     genres = (result as? GenreResult.Found)?.genres.orEmpty()
                 }
                 if (play != null && play.originalYear == null) {
                     dated++
                     if (System.currentTimeMillis() > deadline) return stopAt(user, cursor, seen)
-                    if (mutex.withLock { addYear(user, play) } == null) return stopAt(user, cursor, seen)
+                    if (mutex.withLock { addYear(user, play, fresh = snapshot) } == null) return stopAt(user, cursor, seen)
                 }
                 if (play != null) seen.note(play.playedAt, play.artists.firstOrNull()?.name, genres.orEmpty())
                 cursor = key
@@ -217,15 +233,16 @@ class GenreTagger @Inject constructor(
      * Finds and stores the listen's original year; returns it (0 if unknown), or null if Discogs or
      * the database could not be reached. Songs are looked up once; repeated listens use the stored year.
      */
-    private suspend fun addYear(user: DatabaseReference, play: Play): Int? {
+    private suspend fun addYear(user: DatabaseReference, play: Play, fresh: DataSnapshot? = null): Int? {
         val node = user.child("history/${play.key}")
-        val current = read(node)
+        // The genre pass has just read the listen; elsewhere it is read again.
+        val current = fresh ?: read(node)
         // Deleted meanwhile: nothing to store.
         if (!current.hasChild("title")) return 0
         current.child("originalYear").getValue(Int::class.java)?.let { return it }
 
         val key = trackKey(play.trackId, play.artists.firstOrNull()?.name, play.title)
-        val known = read(user.child("trackGenres/$key/year")).getValue(Int::class.java)
+        val known = (if (fresh != null) songYears[key] else null) ?: read(user.child("trackGenres/$key/year")).getValue(Int::class.java)
         val discogsYear = known ?: try {
             lookup.firstYear(play) ?: 0
         } catch (e: CancellationException) {
@@ -243,6 +260,7 @@ class GenreTagger @Inject constructor(
         updates["history/${play.key}/originalYear"] = year
         if (known == null && lookup.findsYears) updates["trackGenres/$key/year"] = discogsYear
         withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
+        if (fresh != null && (known != null || lookup.findsYears)) songYears[key] = discogsYear
         return year
     }
 
@@ -273,6 +291,41 @@ class GenreTagger @Inject constructor(
         Log.i(GENRE_TAG, "Stored release years were cleared to be found again")
     }
 
+    /**
+     * Clears the stored genres and everything counted from them, so that one more walk through the
+     * whole history tags every listen again under the current rules ([GENRES_VERSION]). The database
+     * rules accept new genres on a listen whose genres were removed. Release years stay.
+     */
+    private suspend fun resetGenres(user: DatabaseReference) {
+        for ((list, fields) in listOf("history" to listOf("genres", "genresAt"), "trackGenres" to listOf("genres", "at"))) {
+            var cursor: String? = null
+            var cleared = 0
+            while (true) {
+                val query = user.child(list).orderByKey().let { q -> cursor?.let { q.startAfter(it) } ?: q }
+                val page = read(query.limitToFirst(PAGE_SIZE * 10)).children.toList()
+                if (page.isEmpty()) break
+                val updates = HashMap<String, Any?>()
+                for (item in page) for (field in fields) if (item.hasChild(field)) updates["$list/${item.key}/$field"] = null
+                if (updates.isNotEmpty()) withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
+                cleared += updates.size
+                cursor = page.last().key
+            }
+            Log.i(GENRE_TAG, "Genres cleared in $list: $cleared fields")
+        }
+        val done = mapOf(
+            "genreCounts" to null,
+            "genreUnknown" to null,
+            "genreSync/retryBudget" to null,
+            "genreSync/cursor" to null,
+            // Rebuilt by the same walk, with the new genre names.
+            FirstSeenIndex.PATH to null,
+            STATS_CACHE to null,
+            "genreSync/genresVersion" to GENRES_VERSION,
+        )
+        withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(done).await() }
+        Log.i(GENRE_TAG, "Stored genres were cleared to be found again")
+    }
+
     /** Saves where the pass stopped, with the first-seen changes of the listens before it. */
     private suspend fun stopAt(user: DatabaseReference, cursor: String?, seen: FirstSeenIndex): Boolean {
         val updates = HashMap<String, Any?>(seen.drain()).apply { put("genreSync/cursor", cursor) }
@@ -299,9 +352,16 @@ class GenreTagger @Inject constructor(
      * [retryTries] is 0 for a first lookup. Otherwise it is how many times the listen has had no
      * genres, and a listen stored without genres is looked up again once [UNKNOWN_RETRY_MS] has passed.
      */
-    private suspend fun tag(user: DatabaseReference, play: Play, cursor: String?, retryTries: Int = 0): GenreResult {
+    private suspend fun tag(
+        user: DatabaseReference,
+        play: Play,
+        cursor: String?,
+        retryTries: Int = 0,
+        fresh: DataSnapshot? = null,
+    ): GenreResult {
         val node = user.child("history/${play.key}")
-        val current = read(node)
+        // A listen tagged meanwhile by another device is caught by the database rules below.
+        val current = fresh ?: read(node)
         if (current.hasChild("genresAt")) {
             val stored = genresIn(current)
             val taggedAt = current.child("genresAt").getValue(Long::class.java) ?: 0L
@@ -310,8 +370,9 @@ class GenreTagger @Inject constructor(
         }
 
         val key = trackKey(play.trackId, play.artists.firstOrNull()?.name, play.title)
-        val known = knownSong(read(user.child("trackGenres/$key")))
-        if (known != null) Log.i(GENRE_TAG, "Genres from the saved song list: ${if (known is GenreResult.Found) "found" else "unknown"}")
+        val cached = if (fresh != null) songGenres[key] else null
+        val known = cached ?: knownSong(read(user.child("trackGenres/$key")))
+        if (known != null && cached == null) Log.i(GENRE_TAG, "Genres from the saved song list: ${if (known is GenreResult.Found) "found" else "unknown"}")
         val result = known ?: lookup.lookUp(play)
         if (result is GenreResult.Failed) return result
         val genres = (result as? GenreResult.Found)?.genres.orEmpty()
@@ -331,6 +392,7 @@ class GenreTagger @Inject constructor(
         cursor?.let { updates["genreSync/cursor"] = it }
         try {
             withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
+            if (fresh != null) songGenres[key] = result
         } catch (e: DatabaseException) {
             // The database rules accept genres only once per listen (or again for an unknown listen
             // after the retry time), and only for a listen that still exists: another device was

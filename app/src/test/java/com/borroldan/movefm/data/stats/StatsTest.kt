@@ -220,6 +220,33 @@ class StatsTest {
     }
 
     @Test
+    fun everyListedGenreHasItsOwnColorEvenIfOtherWeeksWereBigger() {
+        // Earlier weeks are full of genres that this week hardly has; this week's list still gets colors.
+        val earlier = PeriodSummary(listens = 90, days = 7, activeDays = 7, genres = (1..9).associate { "old$it" to 10.0 })
+        val current = PeriodSummary(listens = 6, days = 7, activeDays = 3, genres = mapOf("rock" to 3.0, "pop" to 2.0, "grunge" to 1.0))
+        val data = StatsData(
+            period = week,
+            current = current,
+            usual = emptyList(),
+            trend = listOf(week.minus(1) to earlier, week to current),
+            comfort = emptyList(),
+            firstArtists = emptyMap(),
+            firstGenres = emptyMap(),
+            zone = zone,
+            isCurrent = false,
+            elapsedBuckets = null,
+        )
+        val report = buildReport(data, includeNoGenre = false)
+        val slots = report.topGenres.map { it.colorSlot }
+        assertTrue(slots.all { it != null })
+        assertEquals(slots.size, slots.toSet().size)
+        // The chart uses the same colors, and the rest of its colors go to the biggest other genres.
+        val chart = report.genreTrend.filter { it.name != null }.associate { it.name to it.colorSlot }
+        report.topGenres.forEach { assertEquals(it.colorSlot, chart[it.name]) }
+        assertEquals(COLORED_GENRES, chart.size)
+    }
+
+    @Test
     fun summaryPathsNameTheWeekAndMonthOfAListen() {
         val time = LocalDate.of(2026, 12, 31).atTime(23, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
         val paths = summaryPathsAt(time, zone)

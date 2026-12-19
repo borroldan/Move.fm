@@ -125,12 +125,22 @@ fun countChanges(plays: List<Pair<Long, List<String>>>, sign: Int): Map<String, 
     plays.flatMap { (playedAt, genres) -> genres.distinct().map { "genreCounts/${monthOf(playedAt)}/${genreKey(it)}" } }
         .groupingBy { it }.eachCount().mapValues { (_, n) -> sign.toLong() * n }
 
+/** The artist's genres count this much compared with the song's own, which describe the song itself. */
+const val ARTIST_WEIGHT = 0.5
+
+/** One source's genres for a song or an artist, strongest first. */
+data class SourceAnswer(val source: String, val genres: List<String>)
+
+/** What the sources said: the non-empty answers, and whether any source could not be reached. */
+data class Answers(val found: List<SourceAnswer>, val failed: Boolean)
+
 /**
- * Tries [steps] in order and returns the first non-empty answer. A step returns null when it does
- * not apply (for example the song has no Spotify ID) and throws when its source cannot be reached.
+ * Asks every step, so that the genres of all sources can be combined. A step returns null when it
+ * does not apply (for example the song has no Spotify ID) and throws when its source cannot be reached.
  */
-suspend fun firstFound(steps: List<Pair<String, suspend () -> List<String>?>>, onError: (Throwable) -> Unit = {}): GenreResult {
+suspend fun askAll(steps: List<Pair<String, suspend () -> List<String>?>>, onError: (Throwable) -> Unit = {}): Answers {
     var failed = false
+    val found = ArrayList<SourceAnswer>()
     for ((source, step) in steps) {
         val genres = try {
             step()
@@ -141,7 +151,39 @@ suspend fun firstFound(steps: List<Pair<String, suspend () -> List<String>?>>, o
             failed = true
             null
         }
-        if (!genres.isNullOrEmpty()) return GenreResult.Found(genres, source)
+        if (!genres.isNullOrEmpty()) found += SourceAnswer(source, genres)
     }
-    return if (failed) GenreResult.Failed else GenreResult.Unknown
+    return Answers(found, failed)
+}
+
+/**
+ * One list from every source's answer. A genre scores 1 / (its place in a list) in each list that
+ * names it, the artist's lists at [ARTIST_WEIGHT]; so genres several sources agree on come first,
+ * and the song's own genres before the artist's. [canonical] gives each name one spelling first.
+ * At most [MAX_GENRES] are kept; equal scores keep the order they were first named in.
+ */
+fun mergeGenres(song: List<SourceAnswer>, artist: List<SourceAnswer>, canonical: (String) -> String = { it }): List<String> {
+    val score = LinkedHashMap<String, Double>()
+    for ((answers, weight) in listOf(song to 1.0, artist to ARTIST_WEIGHT)) {
+        for (answer in answers) {
+            answer.genres.map(canonical).distinct().forEachIndexed { place, genre -> score.merge(genre, weight / (place + 1), Double::plus) }
+        }
+    }
+    val order = score.keys.withIndex().associate { it.value to it.index }
+    return score.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { order.getValue(it.key) })
+        .map { it.key }.take(MAX_GENRES)
+}
+
+/**
+ * The song's genres from the answers about the song and its main artist: found if any source knew
+ * any; otherwise failed if a source could not be reached (so it is tried again), else unknown.
+ */
+fun combine(song: Answers, artist: Answers?, canonical: (String) -> String = { it }): GenreResult {
+    val genres = mergeGenres(song.found, artist?.found.orEmpty(), canonical)
+    val sources = (song.found + artist?.found.orEmpty()).joinToString { it.source }
+    return when {
+        genres.isNotEmpty() -> GenreResult.Found(genres, sources)
+        song.failed || artist?.failed == true -> GenreResult.Failed
+        else -> GenreResult.Unknown
+    }
 }

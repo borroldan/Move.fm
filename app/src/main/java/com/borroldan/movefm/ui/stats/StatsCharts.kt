@@ -19,7 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,8 +87,8 @@ import kotlin.math.sin
  * stepped separately for the dark and light surfaces; text never takes a series color.
  */
 object StatsColors {
-    private val dark = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23).map(::Color)
-    private val light = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17).map(::Color)
+    private val dark = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF, 0xFFEB6263).map(::Color)
+    private val light = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2, 0xFFEC4647).map(::Color)
 
     /** Familiar to unfamiliar: one blue ramp, darkest for the core genres. */
     private val familiarDark = listOf(0xFF1757AC, 0xFF257DE0, 0xFF519CED, 0xFF84B9F3).map(::Color)
@@ -276,13 +278,15 @@ fun GenreTrendChart(
     val axisText = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val count = series.firstOrNull()?.shares?.size ?: 0
     val hatch = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    // The tap handler lives as long as the period count; it must still reach the newest onSelect.
+    val select by rememberUpdatedState(onSelect)
     Canvas(
         modifier.fillMaxWidth().height(220.dp).pointerInput(count) {
             detectTapGestures { offset ->
                 if (count > 0) {
                     val left = EDGE.toPx()
                     val step = if (count > 1) (size.width - 2 * left) / (count - 1) else 1f
-                    onSelect(kotlin.math.round((offset.x - left) / step).toInt().coerceIn(0, count - 1))
+                    select(kotlin.math.round((offset.x - left) / step).toInt().coerceIn(0, count - 1))
                 }
             }
         },

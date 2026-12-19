@@ -104,6 +104,15 @@ class StatsRepository @Inject constructor(
         )
     }
 
+    /** Summaries of [periods] (weeks or months): saved ones where possible, the rest counted from the history. */
+    suspend fun summariesOf(periods: List<StatsPeriod>, zone: ZoneId = ZoneId.systemDefault()): Map<StatsPeriod, PeriodSummary> =
+        withContext(Dispatchers.IO) { summaries(userNode(), periods, zone, LocalDate.now(zone)).summaries }
+
+    /** The time of the first listen, or null if there is none. */
+    suspend fun firstListenAt(): Long? = withContext(Dispatchers.IO) {
+        read(userNode().child("history").orderByKey().limitToFirst(1)).children.firstOrNull()?.key?.toLongOrNull()
+    }
+
     /**
      * Saves the share outside the comfort zone of every finished week, month and year since the
      * first listen, so the page can show the whole way from the start. Runs in the background

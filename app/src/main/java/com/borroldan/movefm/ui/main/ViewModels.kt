@@ -9,12 +9,15 @@ import com.borroldan.movefm.data.AuthRepository
 import com.borroldan.movefm.data.SettingsRepository
 import com.borroldan.movefm.data.SpotifyAuthRepository
 import com.borroldan.movefm.data.UserProfile
+import com.borroldan.movefm.ui.MainTab
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -26,6 +29,18 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val darkMode = settings.darkMode.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val isLoggedIn: Boolean get() = auth.isLoggedIn
+
+    /** Null until read, so that the app does not open on one page and then jump to another. */
+    val startPage: StateFlow<MainTab?> = settings.startPage.map { MainTab.of(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val swipePages: StateFlow<Boolean> = settings.swipePages.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setStartPage(tab: MainTab) {
+        viewModelScope.launch { settings.setStartPage(tab.route) }
+    }
+
+    fun setSwipePages(enabled: Boolean) {
+        viewModelScope.launch { settings.setSwipePages(enabled) }
+    }
 
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch { settings.setDarkMode(enabled) }

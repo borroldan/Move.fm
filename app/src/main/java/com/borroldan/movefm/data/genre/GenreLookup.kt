@@ -3,6 +3,7 @@ package com.borroldan.movefm.data.genre
 import android.util.Log
 import com.borroldan.movefm.BuildConfig
 import com.borroldan.movefm.data.history.Play
+import com.borroldan.movefm.data.home.GenreGraphStore
 import com.borroldan.movefm.data.spotify.SpotifyAccessTokens
 import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
@@ -18,9 +19,10 @@ import retrofit2.HttpException
 internal const val GENRE_TAG = "MoveFmGenres"
 
 /**
- * Asks the external sources for a song's genres: first the song itself in MusicBrainz, Wikidata and
- * Discogs, then, if none of them knows it, its main artist in the same order. Storing the answer is
- * [GenreTagger]'s job; only artist answers are kept in memory while the app runs.
+ * Asks the external sources for a song's genres: the song itself and its main artist, each in
+ * MusicBrainz, Wikidata and Discogs, and combines the answers ([combine]) under the genre map's
+ * spelling of each name. Storing the result is [GenreTagger]'s job; only artist answers are kept in
+ * memory while the app runs.
  */
 @Singleton
 class GenreLookup @Inject constructor(
@@ -29,14 +31,15 @@ class GenreLookup @Inject constructor(
     private val discogs: DiscogsApi,
     private val spotify: SpotifyWebApi,
     private val tokens: SpotifyAccessTokens,
+    private val graphs: GenreGraphStore,
 ) {
-    private val artists = ConcurrentHashMap<String, GenreResult>()
+    private val artists = ConcurrentHashMap<String, Answers>()
     private val discogsEnabled = BuildConfig.DISCOGS_TOKEN.isNotBlank()
 
     suspend fun lookUp(play: Play): GenreResult {
         val artist = play.artists.firstOrNull()
         val title = baseTitle(play.title)
-        var result = firstFound(
+        val song = askAll(
             listOf(
                 "MusicBrainz song" to { play.trackId?.let { musicBrainzSong(it) } },
                 "Wikidata song" to { play.trackId?.takeIf(::isSpotifyId)?.let { wikidataGenres("P2207", it) } },
@@ -44,12 +47,9 @@ class GenreLookup @Inject constructor(
             ),
             ::logFailure,
         )
-        if (result !is GenreResult.Found && artist != null) {
-            val artistResult = artistGenres(artist.id, artist.name)
-            // A song whose own lookup failed is only "unknown" if its sources all answered.
-            result = if (artistResult is GenreResult.Unknown && result is GenreResult.Failed) result else artistResult
-        }
-        Log.i(GENRE_TAG, "Genre lookup: ${(result as? GenreResult.Found)?.source ?: result}")
+        val graph = graphs.get()
+        val result = combine(song, artist?.let { artistGenres(it.id, it.name) }, graph::canonical)
+        Log.i(GENRE_TAG, "Genre lookup: ${(result as? GenreResult.Found)?.let { "${it.genres.size} genres from ${it.source}" } ?: result}")
         return result
     }
 
@@ -68,10 +68,10 @@ class GenreLookup @Inject constructor(
         return earliestOfficialYear(masters, latest).also { Log.i(GENRE_TAG, "Year lookup: ${if (it == null) "unknown" else "found"}") }
     }
 
-    private suspend fun artistGenres(id: String?, name: String): GenreResult {
+    private suspend fun artistGenres(id: String?, name: String): Answers {
         val key = id ?: name.lowercase()
         artists[key]?.let { return it }
-        val result = firstFound(
+        val result = askAll(
             listOf(
                 "MusicBrainz artist" to { id?.let { musicBrainzArtist(it) } },
                 "Wikidata artist" to { id?.takeIf(::isSpotifyId)?.let { wikidataGenres("P1902", it) } },
@@ -79,7 +79,7 @@ class GenreLookup @Inject constructor(
             ),
             ::logFailure,
         )
-        if (result !is GenreResult.Failed) artists[key] = result
+        if (!result.failed) artists[key] = result
         return result
     }
 
@@ -147,7 +147,7 @@ class GenreSourcesInterceptor : Interceptor {
         val host = chain.request().url.host
         if (host == DISCOGS_HOST) builder.header("Authorization", "Discogs token=${BuildConfig.DISCOGS_TOKEN}")
         val request = builder.build()
-        if (host != MUSICBRAINZ_HOST && host != DISCOGS_HOST) return chain.proceed(request)
+        if (host != MUSICBRAINZ_HOST && host != DISCOGS_HOST && host != LISTENBRAINZ_HOST) return chain.proceed(request)
         waitForTurn(host, GAP_MS)
         val response = chain.proceed(request)
         if (response.code != 503 && response.code != 429) return response
@@ -166,6 +166,7 @@ class GenreSourcesInterceptor : Interceptor {
     private companion object {
         const val MUSICBRAINZ_HOST = "musicbrainz.org"
         const val DISCOGS_HOST = "api.discogs.com"
+        const val LISTENBRAINZ_HOST = "api.listenbrainz.org"
         const val GAP_MS = 1_100L
         const val RETRY_MS = 2_000L
     }

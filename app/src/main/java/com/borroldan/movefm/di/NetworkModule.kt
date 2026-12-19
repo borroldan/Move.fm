@@ -2,6 +2,7 @@ package com.borroldan.movefm.di
 
 import com.borroldan.movefm.data.genre.DiscogsApi
 import com.borroldan.movefm.data.genre.GenreSourcesInterceptor
+import com.borroldan.movefm.data.genre.ListenBrainzApi
 import com.borroldan.movefm.data.genre.MusicBrainzApi
 import com.borroldan.movefm.data.genre.WikidataApi
 import com.borroldan.movefm.data.spotify.SpotifyAccountsApi
@@ -39,7 +40,7 @@ object NetworkModule {
     fun spotifyAccountsApi(client: OkHttpClient): SpotifyAccountsApi =
         retrofit(client, "https://accounts.spotify.com/").create(SpotifyAccountsApi::class.java)
 
-    /** MusicBrainz, Wikidata and Discogs; only Discogs gets a token, added by the interceptor, never a Spotify one. */
+    /** MusicBrainz, ListenBrainz, Wikidata and Discogs; only Discogs gets a token, added by the interceptor, never a Spotify one. */
     @Provides
     @Singleton
     @Named("genres")
@@ -59,6 +60,11 @@ object NetworkModule {
     @Singleton
     fun discogsApi(@Named("genres") client: OkHttpClient): DiscogsApi =
         retrofit(client, "https://api.discogs.com/").create(DiscogsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun listenBrainzApi(@Named("genres") client: OkHttpClient): ListenBrainzApi =
+        retrofit(client, "https://api.listenbrainz.org/").create(ListenBrainzApi::class.java)
 
     private fun retrofit(client: OkHttpClient, baseUrl: String) = Retrofit.Builder()
         .baseUrl(baseUrl)

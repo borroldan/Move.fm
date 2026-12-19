@@ -52,7 +52,7 @@ data class StatsReport(
     val topGenres: List<GenreShare>,
     val genreTrend: List<GenreSeries>,
     val trendPeriods: List<StatsPeriod>,
-    /** Share of listens without genre data, and listens whose genres are still being looked up. */
+    /** Share of listens without genre data; listens in the genre chart's periods whose genres are still being looked up. */
     val noGenreShare: Double,
     val pendingGenres: Int,
     val comfort: ComfortZone?,
@@ -73,7 +73,7 @@ data class StatsReport(
 )
 
 /** Genres with their own color in the charts; the rest are "Other". */
-const val COLORED_GENRES = 6
+const val COLORED_GENRES = 8
 const val TOP_LIST_SIZE = 10
 const val TOP_GENRES_SHOWN = 8
 /** Decades before this are shown together. */
@@ -91,17 +91,20 @@ fun buildReport(data: StatsData, includeNoGenre: Boolean): StatsReport {
         },
     )
 
-    // Colors follow the genre, not its rank this period: the genres most listened to over the whole
-    // chart get the colors, and the toggle never repaints them.
+    // Every genre in this period's list gets a color, the same one in the chart; the free colors go
+    // to the genres most listened to over the whole chart. Slots follow the chart totals, so the
+    // toggle never repaints a genre.
     val trendTotals = data.trend.flatMap { it.second.genres.entries }.groupingBy { it.key }.fold(0.0) { sum, e -> sum + e.value }
-    val colored = trendTotals.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
-        .take(COLORED_GENRES).map { it.key }
+    val byTotal = compareByDescending<String> { trendTotals[it] ?: 0.0 }.thenBy { it }
+    val listed = data.current.genres.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
+        .take(TOP_GENRES_SHOWN).map { it.key }
+    val colored = (listed + trendTotals.keys.sortedWith(byTotal)).distinct().take(COLORED_GENRES).sortedWith(byTotal)
     val slotOf = colored.withIndex().associate { it.value to it.index }
 
     fun genreBase(s: PeriodSummary) = s.genres.values.sum() + if (includeNoGenre) s.noGenre else 0
     val base = genreBase(data.current)
     val topGenres = buildList {
-        data.current.genres.entries.sortedByDescending { it.value }.take(TOP_GENRES_SHOWN)
+        data.current.genres.entries.filter { it.key in listed }
             .forEach { add(GenreShare(it.key, if (base > 0) it.value / base else 0.0, slotOf[it.key])) }
         if (includeNoGenre && data.current.noGenre > 0) add(GenreShare(null, data.current.noGenre / base, null))
     }.sortedByDescending { it.share }
@@ -136,7 +139,7 @@ fun buildReport(data: StatsData, includeNoGenre: Boolean): StatsReport {
         genreTrend = trendSeries,
         trendPeriods = data.trend.map { it.first },
         noGenreShare = data.current.listens.takeIf { it > 0 }?.let { data.current.noGenre.toDouble() / it } ?: 0.0,
-        pendingGenres = data.current.untagged,
+        pendingGenres = data.trend.sumOf { it.second.untagged },
         comfort = comfort,
         usualOutsideCore = earlier.filter { it.first in usualSet }.map { it.second }.takeIf { it.isNotEmpty() }?.average(),
         comfortHistory = history,

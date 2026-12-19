@@ -117,9 +117,9 @@ class GenreRulesTest {
     }
 
     @Test
-    fun theFirstSourceWithAnAnswerWins() = runBlocking {
+    fun everySourceIsAsked() = runBlocking {
         val calls = mutableListOf<Int>()
-        val result = firstFound(
+        val answers = askAll(
             listOf(
                 "a" to { calls += 1; null },
                 "b" to { calls += 2; emptyList() },
@@ -127,15 +127,44 @@ class GenreRulesTest {
                 "d" to { calls += 4; listOf("pop") },
             ),
         )
-        assertEquals(GenreResult.Found(listOf("rock"), "c"), result)
-        assertEquals(listOf(1, 2, 3), calls)
+        assertEquals(listOf(SourceAnswer("c", listOf("rock")), SourceAnswer("d", listOf("pop"))), answers.found)
+        assertFalse(answers.failed)
+        assertEquals(listOf(1, 2, 3, 4), calls)
     }
 
     @Test
     fun anUnreachableSourceIsSkippedButRemembered() = runBlocking {
         val down: suspend () -> List<String>? = { throw IOException() }
-        assertEquals(GenreResult.Found(listOf("jazz"), "b"), firstFound(listOf("a" to down, "b" to { listOf("jazz") })))
-        assertEquals(GenreResult.Failed, firstFound(listOf("a" to down, "b" to { emptyList() })))
-        assertEquals(GenreResult.Unknown, firstFound(listOf("a" to { null }, "b" to { emptyList() })))
+        val some = askAll(listOf("a" to down, "b" to { listOf("jazz") }))
+        assertEquals(GenreResult.Found(listOf("jazz"), "b"), combine(some, null))
+        assertEquals(GenreResult.Failed, combine(askAll(listOf("a" to down, "b" to { emptyList() })), null))
+        assertEquals(GenreResult.Unknown, combine(askAll(listOf("a" to { null }, "b" to { emptyList() })), null))
+        // The artist's sources answered, but one of the song's could not be reached: still worth a retry.
+        assertEquals(GenreResult.Failed, combine(askAll(listOf("a" to down)), Answers(emptyList(), failed = false)))
+    }
+
+    @Test
+    fun sourcesAreCombinedSongFirst() {
+        val song = listOf(SourceAnswer("Discogs song", listOf("hard rock")))
+        val artist = listOf(
+            SourceAnswer("MusicBrainz artist", listOf("christian rock", "hard rock", "alternative metal")),
+            SourceAnswer("Wikidata artist", listOf("christian rock")),
+        )
+        // hard rock: 1 + 0.5 / 2; christian rock: 0.5 + 0.5; alternative metal: 0.5 / 3.
+        assertEquals(listOf("hard rock", "christian rock", "alternative metal"), mergeGenres(song, artist))
+    }
+
+    @Test
+    fun spellingsOfOneGenreAreMerged() {
+        val canonical = mapOf("drum & bass" to "drum and bass", "drum n bass" to "drum and bass")
+        val song = listOf(SourceAnswer("a", listOf("drum & bass", "jungle")), SourceAnswer("b", listOf("drum n bass")))
+        assertEquals(listOf("drum and bass", "jungle"), mergeGenres(song, emptyList()) { canonical[it] ?: it })
+    }
+
+    @Test
+    fun atMostFiveGenresAreKept() {
+        val song = listOf(SourceAnswer("a", listOf("a", "b", "c", "d", "e")), SourceAnswer("b", listOf("f", "g")))
+        assertEquals(MAX_GENRES, mergeGenres(song, emptyList()).size)
+        assertEquals(listOf("a", "f", "b", "g", "c"), mergeGenres(song, emptyList()))
     }
 }
