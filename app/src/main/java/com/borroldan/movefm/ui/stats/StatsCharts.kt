@@ -1,5 +1,7 @@
 package com.borroldan.movefm.ui.stats
 
+import com.borroldan.movefm.ui.theme.rememberReveal
+import com.borroldan.movefm.ui.theme.revealFromLeft
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -90,9 +92,9 @@ object StatsColors {
     private val dark = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF, 0xFFEB6263).map(::Color)
     private val light = listOf(0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2, 0xFFEC4647).map(::Color)
 
-    /** Familiar to unfamiliar: one blue ramp, darkest for the core genres. */
-    private val familiarDark = listOf(0xFF1757AC, 0xFF257DE0, 0xFF519CED, 0xFF84B9F3).map(::Color)
-    private val familiarLight = listOf(0xFF0F4A96, 0xFF2370CD, 0xFF519CED, 0xFF84B9F3).map(::Color)
+    /** Familiar to unfamiliar: one purple ramp (the app's hue), darkest for the core genres; validated on both surfaces. */
+    private val familiarDark = listOf(0xFF6243A4, 0xFF8763D7, 0xFFA085E6, 0xFFB9A8EE).map(::Color)
+    private val familiarLight = listOf(0xFF502E8E, 0xFF734DBE, 0xFF8E71D6, 0xFFA792E4).map(::Color)
 
     val good = Color(0xFF0AAC23)
     val bad = Color(0xFFDC3C3D)
@@ -103,8 +105,9 @@ object StatsColors {
     @Composable
     fun genre(slot: Int?): Color = if (slot == null) other() else (if (isDark()) dark else light)[slot % dark.size]
 
+    /** The period being looked at, in the app's purple, against the gray of the usual; validated on both surfaces. */
     @Composable
-    fun thisPeriod(): Color = (if (isDark()) dark else light)[0]
+    fun thisPeriod(): Color = if (isDark()) Color(0xFF8F5CF0) else Color(0xFF6A4CE2)
 
     @Composable
     fun usual(): Color = if (isDark()) Color(0xFF8E8A96) else Color(0xFF8A8691)
@@ -281,7 +284,7 @@ fun GenreTrendChart(
     // The tap handler lives as long as the period count; it must still reach the newest onSelect.
     val select by rememberUpdatedState(onSelect)
     Canvas(
-        modifier.fillMaxWidth().height(220.dp).pointerInput(count) {
+        modifier.fillMaxWidth().height(220.dp).revealFromLeft(series.map { it.name }).pointerInput(count) {
             detectTapGestures { offset ->
                 if (count > 0) {
                     val left = EDGE.toPx()
@@ -426,6 +429,7 @@ fun RadarChart(
     val usualColor = StatsColors.usual()
     val labelStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val axes = RadarAxis.entries
+    val grow by rememberReveal(values)
     Canvas(modifier.fillMaxWidth().height(280.dp)) {
         val center = Offset(size.width / 2, size.height / 2)
         val radius = min(size.width, size.height) / 2 - 36.dp.toPx()
@@ -443,13 +447,13 @@ fun RadarChart(
         axes.indices.forEach { i -> drawLine(grid, center, point(i, 1.0), strokeWidth = 1.dp.toPx()) }
         fun polygon(data: Map<RadarAxis, Double>, color: Color, alpha: Float) {
             val path = Path().apply {
-                axes.forEachIndexed { i, axis -> point(i, data[axis] ?: 0.0).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                axes.forEachIndexed { i, axis -> point(i, (data[axis] ?: 0.0) * grow).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
                 close()
             }
             drawPath(path, color.copy(alpha = alpha))
             drawPath(path, color, style = Stroke(width = 2.dp.toPx()))
             axes.forEachIndexed { i, axis ->
-                val p = point(i, data[axis] ?: 0.0)
+                val p = point(i, (data[axis] ?: 0.0) * grow)
                 drawCircle(surface, radius = 5.dp.toPx(), center = p)
                 drawCircle(color, radius = 4.dp.toPx(), center = p)
             }
@@ -481,7 +485,8 @@ fun RadarChart(
 @Composable
 fun SegmentedBar(parts: List<Pair<Double, Color>>, modifier: Modifier = Modifier, height: Dp = 14.dp) {
     val visible = parts.filter { it.first > 0 }
-    Row(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(4.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val grow by rememberReveal(parts.map { it.first })
+    Row(modifier.fillMaxWidth(grow.coerceAtLeast(0.01f)).height(height).clip(RoundedCornerShape(4.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         visible.forEach { (share, color) -> Box(Modifier.weight(share.toFloat()).fillMaxHeight().background(color)) }
     }
 }
@@ -491,10 +496,11 @@ fun SegmentedBar(parts: List<Pair<Double, Color>>, modifier: Modifier = Modifier
 fun ShareBar(share: Double, color: Color, modifier: Modifier = Modifier, marker: Double? = null) {
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val markColor = MaterialTheme.colorScheme.onSurface
+    val grow by rememberReveal(share)
     Canvas(modifier.fillMaxWidth().height(10.dp)) {
         val radius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
         drawRoundRect(track, cornerRadius = radius)
-        val w = (size.width * share.coerceIn(0.0, 1.0)).toFloat()
+        val w = (size.width * share.coerceIn(0.0, 1.0)).toFloat() * grow
         if (w > 0f) drawRoundRect(color, size = Size(maxOf(w, 4.dp.toPx()), size.height), cornerRadius = radius)
         marker?.let {
             val mx = (size.width * it.coerceIn(0.0, 1.0)).toFloat()

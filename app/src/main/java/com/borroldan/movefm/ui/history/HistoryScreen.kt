@@ -1,5 +1,8 @@
 package com.borroldan.movefm.ui.history
 
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import com.borroldan.movefm.ui.theme.readableWidth
+import com.borroldan.movefm.ui.theme.shimmer
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
@@ -223,7 +226,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
     val shownMonth by remember(itemDays) { derivedStateOf { itemDays.getOrNull(listState.firstVisibleItemIndex)?.let(YearMonth::from) } }
     val atNewest by remember(jump) { derivedStateOf { jump.anchor == null && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().readableWidth(HISTORY_WIDTH)) {
         JumpBar(
             month = if (atNewest) null else shownMonth,
             canJump = firstMonth != null,
@@ -234,7 +237,7 @@ fun HistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
         )
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
             when (val current = state) {
-                HistoryUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                HistoryUiState.Loading -> HistorySkeleton()
                 HistoryUiState.Error -> CenteredMessage(R.string.history_load_failed)
                 is HistoryUiState.Loaded ->
                     if (current.plays.isEmpty()) {
@@ -407,6 +410,22 @@ private fun DayHeader(day: LocalDate) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
     )
+}
+
+private val HISTORY_WIDTH = 720.dp
+
+/** Rows in the shape of plays, shimmering while the history loads. */
+@Composable
+private fun HistorySkeleton() {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        repeat(8) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).shimmer())
+                Spacer(Modifier.width(12.dp))
+                ShimmerLines(2, Modifier.weight(1f), height = 12.dp, first = 14.dp)
+            }
+        }
+    }
 }
 
 @Composable

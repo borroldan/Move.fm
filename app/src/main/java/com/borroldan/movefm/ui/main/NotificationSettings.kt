@@ -41,6 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.borroldan.movefm.R
+import com.borroldan.movefm.ui.common.ExpandableCard
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.common.TitleWithInfo
 import com.borroldan.movefm.data.SettingsRepository
 import com.borroldan.movefm.work.DailyReminder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -99,13 +102,23 @@ fun NotificationSettings(viewModel: NotificationSettingsViewModel = hiltViewMode
         if (granted) viewModel.setEnabled(true)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.notifications_title), style = MaterialTheme.typography.titleMedium)
+    // As the phone shows times (12 or 24 hours), like the time picker.
+    val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+    val time = LocalTime.of(minutes / 60, minutes % 60).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    ExpandableCard(
+        "settings_notifications",
+        stringResource(R.string.notifications_title),
+        if (enabled) stringResource(R.string.reminder_summary_on, time) else stringResource(R.string.reminder_summary_off),
+        Modifier.entrance(2),
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.reminder_setting))
-                Text(stringResource(R.string.reminder_setting_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            TitleWithInfo(
+                stringResource(R.string.reminder_setting),
+                stringResource(R.string.reminder_setting_help),
+                stringResource(R.string.reminder_time_note),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
             Switch(
                 checked = enabled,
                 onCheckedChange = { on ->
@@ -119,9 +132,6 @@ fun NotificationSettings(viewModel: NotificationSettingsViewModel = hiltViewMode
             )
         }
         if (enabled) {
-            // As the phone shows times (12 or 24 hours), like the time picker.
-            val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-            val time = LocalTime.of(minutes / 60, minutes % 60).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
             Row(
                 Modifier.fillMaxWidth().clickable { choosingTime = true }.padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -130,7 +140,6 @@ fun NotificationSettings(viewModel: NotificationSettingsViewModel = hiltViewMode
                 Text(stringResource(R.string.reminder_time))
                 Text(time, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
-            Text(stringResource(R.string.reminder_time_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!allowed && (enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)) {
             Text(stringResource(R.string.notifications_blocked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

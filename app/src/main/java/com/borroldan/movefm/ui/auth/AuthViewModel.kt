@@ -19,8 +19,8 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
 
     fun logIn(email: String, password: String) = submit { repository.logIn(email.trim(), password) }
 
-    fun register(name: String, username: String, email: String, password: String) = submit {
-        repository.register(UserProfile(name.trim(), username.trim(), email.trim()), password)
+    fun register(username: String, email: String, password: String) = submit {
+        repository.register(UserProfile(username.trim(), email.trim()), password)
     }
 
     private fun submit(action: suspend () -> Unit) {

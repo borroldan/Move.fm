@@ -64,6 +64,48 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         context.dataStore.edit { it[swipePagesKey] = enabled }
     }
 
+    private val introSeenKey = booleanPreferencesKey("intro_seen")
+
+    /** Whether the short introduction shown on the app's first start has been gone through on this device. */
+    val introSeen: Flow<Boolean> = context.dataStore.data.map { it[introSeenKey] ?: false }
+
+    suspend fun setIntroSeen(seen: Boolean) {
+        context.dataStore.edit { it[introSeenKey] = seen }
+    }
+
+    private val movingBackgroundKey = booleanPreferencesKey("moving_background")
+    private val splashKey = booleanPreferencesKey("splash_animation")
+    private val entranceKey = booleanPreferencesKey("card_entrance")
+    private val lightBackgroundKey = booleanPreferencesKey("light_background")
+
+    /** The slowly moving glow and waves behind the pages; on unless turned off. */
+    val movingBackground: Flow<Boolean> = context.dataStore.data.map { it[movingBackgroundKey] ?: true }
+
+    /** Whether the logo shown while the app starts leaves with an animation; on unless turned off. */
+    val splashAnimation: Flow<Boolean> = context.dataStore.data.map { it[splashKey] ?: true }
+
+    /** Whether the cards fade in one after another when the app opens; on unless turned off. */
+    val cardEntrance: Flow<Boolean> = context.dataStore.data.map { it[entranceKey] ?: true }
+
+    /** The lighter moving background for slower phones (fewer frames, lower resolution); off unless turned on. */
+    val lightBackground: Flow<Boolean> = context.dataStore.data.map { it[lightBackgroundKey] ?: false }
+
+    suspend fun setLightBackground(enabled: Boolean) {
+        context.dataStore.edit { it[lightBackgroundKey] = enabled }
+    }
+
+    suspend fun setMovingBackground(enabled: Boolean) {
+        context.dataStore.edit { it[movingBackgroundKey] = enabled }
+    }
+
+    suspend fun setSplashAnimation(enabled: Boolean) {
+        context.dataStore.edit { it[splashKey] = enabled }
+    }
+
+    suspend fun setCardEntrance(enabled: Boolean) {
+        context.dataStore.edit { it[entranceKey] = enabled }
+    }
+
     private val reminderKey = booleanPreferencesKey("daily_reminder")
     private val reminderTimeKey = intPreferencesKey("daily_reminder_minutes")
 

@@ -1,5 +1,15 @@
 package com.borroldan.movefm.ui.auth
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.theme.GlassCard
+import com.borroldan.movefm.ui.theme.readableWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,7 +67,6 @@ fun LoginScreen(onLoggedIn: () -> Unit, onRegisterClick: () -> Unit, viewModel: 
 @Composable
 fun RegisterScreen(onRegistered: () -> Unit, onLoginClick: () -> Unit, viewModel: AuthViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var name by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by androidx.compose.runtime.remember { mutableStateOf("") }
@@ -66,12 +75,11 @@ fun RegisterScreen(onRegistered: () -> Unit, onLoginClick: () -> Unit, viewModel
     AuthForm(
         state = state,
         submitText = stringResource(R.string.register),
-        canSubmit = listOf(name, username, email, password).none { it.isBlank() },
-        onSubmit = { viewModel.register(name, username, email, password) },
+        canSubmit = listOf(username, email, password).none { it.isBlank() },
+        onSubmit = { viewModel.register(username, email, password) },
         switchText = stringResource(R.string.go_to_login),
         onSwitch = onLoginClick,
     ) {
-        Field(name, { name = it }, R.string.name)
         Field(username, { username = it }, R.string.username)
         Field(email, { email = it }, R.string.email, KeyboardType.Email)
         Field(password, { password = it }, R.string.password, KeyboardType.Password)
@@ -88,21 +96,38 @@ private fun AuthForm(
     onSwitch: () -> Unit,
     fields: @Composable () -> Unit,
 ) {
-    Surface(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-            fields()
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!canSubmit) Text(stringResource(R.string.fill_all_fields), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = onSubmit, enabled = canSubmit && !state.loading, modifier = Modifier.fillMaxWidth()) {
-                Text(submitText)
+            AppLogo(Modifier.entrance(0))
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.entrance(1))
+            GlassCard(Modifier.readableWidth(AUTH_WIDTH).entrance(2)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    fields()
+                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (!canSubmit) Text(stringResource(R.string.fill_all_fields), style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = onSubmit, enabled = canSubmit && !state.loading, modifier = Modifier.fillMaxWidth()) {
+                        Text(submitText)
+                    }
+                    TextButton(onClick = onSwitch) { Text(switchText) }
+                }
             }
-            TextButton(onClick = onSwitch) { Text(switchText) }
         }
+    }
+}
+
+private val AUTH_WIDTH = 440.dp
+
+/** The launcher icon: the growing wave on its purple tile. */
+@Composable
+internal fun AppLogo(modifier: Modifier = Modifier) {
+    Box(modifier.size(88.dp).clip(RoundedCornerShape(26.dp))) {
+        // The icon layers are 108 units with the visible part in the middle 72, as on the home screen.
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.requiredSize(132.dp))
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(132.dp))
     }
 }
 

@@ -1,5 +1,7 @@
 package com.borroldan.movefm.ui.home
 
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import com.borroldan.movefm.ui.theme.GlassCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,8 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,11 +45,11 @@ private const val NEARBY_SHOWN = 3
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun NearbyCard(state: NearbyState, pickGenre: String?, onExplore: (String?) -> Unit) {
-    Card(
+internal fun NearbyCard(state: NearbyState, pickGenre: String?, onExplore: (String?) -> Unit, modifier: Modifier = Modifier) {
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        container = MaterialTheme.colorScheme.secondaryContainer,
         onClick = { onExplore(null) },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val zone = (state as? NearbyState.Ready)?.map?.let { map -> map.genres.filter { ring(it.distance, map.level) == Ring.ZONE } }
@@ -69,10 +69,9 @@ internal fun NearbyCard(state: NearbyState, pickGenre: String?, onExplore: (Stri
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
             when (state) {
-                NearbyState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
+                NearbyState.Loading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.nearby_loading), style = MaterialTheme.typography.bodySmall)
+                    ShimmerLines(2, height = 12.dp, first = 12.dp)
                 }
                 NearbyState.Failed -> Text(stringResource(R.string.nearby_failed), style = MaterialTheme.typography.bodySmall)
                 is NearbyState.Ready -> if (state.map.genres.isNotEmpty()) {

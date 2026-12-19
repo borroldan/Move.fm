@@ -30,6 +30,13 @@ class SettingsViewModel @Inject constructor(
     val darkMode = settings.darkMode.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val isLoggedIn: Boolean get() = auth.isLoggedIn
 
+    /** Null until read: whether the introduction of the first start was already gone through. */
+    val introSeen: StateFlow<Boolean?> = settings.introSeen.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun markIntroSeen() {
+        viewModelScope.launch { settings.setIntroSeen(true) }
+    }
+
     /** Null until read, so that the app does not open on one page and then jump to another. */
     val startPage: StateFlow<MainTab?> = settings.startPage.map { MainTab.of(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val swipePages: StateFlow<Boolean> = settings.swipePages.stateIn(viewModelScope, SharingStarted.Eagerly, true)
@@ -40,6 +47,27 @@ class SettingsViewModel @Inject constructor(
 
     fun setSwipePages(enabled: Boolean) {
         viewModelScope.launch { settings.setSwipePages(enabled) }
+    }
+
+    val movingBackground: StateFlow<Boolean> = settings.movingBackground.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val splashAnimation: StateFlow<Boolean> = settings.splashAnimation.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val cardEntrance: StateFlow<Boolean> = settings.cardEntrance.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val lightBackground: StateFlow<Boolean> = settings.lightBackground.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setLightBackground(enabled: Boolean) {
+        viewModelScope.launch { settings.setLightBackground(enabled) }
+    }
+
+    fun setMovingBackground(enabled: Boolean) {
+        viewModelScope.launch { settings.setMovingBackground(enabled) }
+    }
+
+    fun setSplashAnimation(enabled: Boolean) {
+        viewModelScope.launch { settings.setSplashAnimation(enabled) }
+    }
+
+    fun setCardEntrance(enabled: Boolean) {
+        viewModelScope.launch { settings.setCardEntrance(enabled) }
     }
 
     fun setDarkMode(enabled: Boolean) {
@@ -53,6 +81,15 @@ class SettingsViewModel @Inject constructor(
     fun logOut() {
         auth.logOut()
         viewModelScope.launch { spotify.clearLocal() }
+    }
+
+    /**
+     * For testing the first start (developer tools): logs out and shows the introduction again, as on a
+     * new install. Nothing else is deleted: the account, its data and the other settings stay.
+     */
+    fun replayIntro() {
+        logOut()
+        viewModelScope.launch { settings.setIntroSeen(false) }
     }
 }
 

@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -32,6 +34,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.borroldan.movefm.R
+import com.borroldan.movefm.ui.common.ExpandableCard
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.common.TitleWithInfo
 import com.borroldan.movefm.data.SettingsRepository
 import com.borroldan.movefm.data.history.HistoryRepository
 import com.borroldan.movefm.live.LiveTrackingController
@@ -106,6 +111,7 @@ class HistorySettingsViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistorySettings(onReconnectSpotify: () -> Unit, viewModel: HistorySettingsViewModel = hiltViewModel()) {
     val interval by viewModel.syncInterval.collectAsStateWithLifecycle()
@@ -120,25 +126,33 @@ fun HistorySettings(onReconnectSpotify: () -> Unit, viewModel: HistorySettingsVi
         viewModel.import(resolver, uris)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.history_settings_title), style = MaterialTheme.typography.titleMedium)
+    ExpandableCard(
+        "settings_history",
+        stringResource(R.string.history_settings_title),
+        stringResource(
+            R.string.history_summary,
+            stringResource(if (live) R.string.settings_on else R.string.settings_off),
+            stringResource(R.string.minutes_short, interval),
+        ),
+        Modifier.entrance(3),
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.live_tracking))
+            TitleWithInfo(
+                stringResource(R.string.live_tracking),
+                stringResource(R.string.live_tracking_explanation),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
             Switch(checked = live, onCheckedChange = viewModel::setLiveTracking)
         }
-        Text(
-            stringResource(R.string.live_tracking_explanation),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (live && needsReconnect) {
             Text(stringResource(R.string.live_tracking_reconnect), color = MaterialTheme.colorScheme.error)
             OutlinedButton(onClick = onReconnectSpotify, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.reconnect_spotify))
             }
         }
-        Text(stringResource(R.string.sync_interval))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TitleWithInfo(stringResource(R.string.sync_interval), stringResource(R.string.sync_interval_note), style = MaterialTheme.typography.bodyLarge)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsRepository.SYNC_INTERVALS.forEach { minutes ->
                 FilterChip(
                     selected = minutes == interval,
@@ -147,13 +161,7 @@ fun HistorySettings(onReconnectSpotify: () -> Unit, viewModel: HistorySettingsVi
                 )
             }
         }
-        Text(
-            stringResource(R.string.sync_interval_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Text(stringResource(R.string.import_history_explanation), style = MaterialTheme.typography.bodyMedium)
+        TitleWithInfo(stringResource(R.string.import_title), stringResource(R.string.import_history_explanation), style = MaterialTheme.typography.bodyLarge)
         OutlinedButton(
             onClick = { picker.launch(arrayOf("application/json", "application/zip", "application/x-zip-compressed")) },
             enabled = !busy,

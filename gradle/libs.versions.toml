@@ -5,6 +5,7 @@ ksp = "2.0.21-1.0.28"
 googleServices = "4.4.4"
 coreKtx = "1.15.0"
 activityCompose = "1.9.3"
+coreSplashscreen = "1.2.0"
 composeBom = "2024.12.01"
 lifecycle = "2.8.7"
 navigationCompose = "2.8.5"
@@ -29,6 +30,7 @@ espressoCore = "3.6.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }

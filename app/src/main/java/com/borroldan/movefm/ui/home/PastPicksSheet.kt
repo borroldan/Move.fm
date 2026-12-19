@@ -1,5 +1,6 @@
 package com.borroldan.movefm.ui.home
 
+import com.borroldan.movefm.ui.theme.ShimmerLines
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +80,7 @@ fun PastPicksSheet(state: PastPicksState, onMore: () -> Unit, onRetry: () -> Uni
             item {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp), contentAlignment = Alignment.Center) {
                     when {
-                        state.loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                        state.loading -> ShimmerLines(3, Modifier.padding(horizontal = 24.dp).fillMaxWidth())
                         state.failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(R.string.past_failed), style = MaterialTheme.typography.bodyMedium)
                             TextButton(onClick = onRetry) { Text(stringResource(R.string.home_try_again)) }

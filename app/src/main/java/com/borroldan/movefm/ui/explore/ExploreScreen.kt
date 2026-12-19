@@ -1,6 +1,14 @@
 package com.borroldan.movefm.ui.explore
 
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TopAppBarDefaults
 import android.net.Uri
+import com.borroldan.movefm.ui.common.InfoButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,8 +107,10 @@ fun ExploreScreen(onBack: () -> Unit, viewModel: ExploreViewModel = hiltViewMode
     val ring by viewModel.ring.collectAsStateWithLifecycle()
     val open by viewModel.open.collectAsStateWithLifecycle()
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text(stringResource(R.string.explore_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.explore_back)) }
@@ -111,8 +121,8 @@ fun ExploreScreen(onBack: () -> Unit, viewModel: ExploreViewModel = hiltViewMode
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val s = state) {
                 ExploreState.Loading -> Message {
-                    CircularProgressIndicator()
                     Text(stringResource(R.string.explore_loading), textAlign = TextAlign.Center)
+                    ShimmerLines(4, Modifier.widthIn(max = 360.dp))
                 }
                 ExploreState.Failed -> Message {
                     Text(stringResource(R.string.explore_failed), textAlign = TextAlign.Center)
@@ -262,6 +272,9 @@ internal fun DistanceGauge(map: GenreMap, selected: Ring, modifier: Modifier) {
     val end = level + EXPLORE_REACH
     val from by animateFloatAsState((level + selected.from).coerceAtLeast(0.0).toFloat(), label = "bandFrom")
     val to by animateFloatAsState((level + selected.to).coerceAtMost(end).toFloat(), label = "bandTo")
+    // The level marker springs into place from the start of the scale, like a needle.
+    val needle = remember { Animatable(0f) }
+    LaunchedEffect(level) { needle.animateTo(level.toFloat(), spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessVeryLow)) }
     val track = MaterialTheme.colorScheme.surfaceVariant
     val tick = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
     val accent = MaterialTheme.colorScheme.primary
@@ -286,7 +299,7 @@ internal fun DistanceGauge(map: GenreMap, selected: Ring, modifier: Modifier) {
             drawLine(if (inBand) accent else tick, Offset(gx, trackY - tickHalf), Offset(gx, trackY + tickHalf), 1.5.dp.toPx(), StrokeCap.Round)
         }
         // The level: a small triangle above the track and a line through it.
-        val lx = x(level)
+        val lx = x(needle.value.toDouble())
         val tip = trackY - 2 * bar
         val triangle = Path().apply {
             moveTo(lx, tip)
@@ -397,14 +410,13 @@ private fun GenreSheet(open: OpenGenre, onRetry: () -> Unit, onDismiss: () -> Un
                     }
                 }
             }
-            OutlinedButton(onClick = { link("https://open.spotify.com/search/${Uri.encode(genre.name)}") }) {
-                Text(stringResource(R.string.explore_search_spotify))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { link("https://open.spotify.com/search/${Uri.encode(genre.name)}") }) {
+                    Text(stringResource(R.string.explore_search_spotify))
+                }
+                Spacer(Modifier.weight(1f))
+                InfoButton(stringResource(R.string.explore_level_info_title), stringResource(R.string.explore_level_note))
             }
-            Text(
-                stringResource(R.string.explore_level_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

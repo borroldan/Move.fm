@@ -1,5 +1,15 @@
 package com.borroldan.movefm.ui.stats
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import com.borroldan.movefm.ui.theme.CARD_ALPHA
+import com.borroldan.movefm.ui.theme.CountUpText
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.theme.readableWidth
+import com.borroldan.movefm.ui.theme.GlassCard
+import com.borroldan.movefm.ui.common.InfoButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +35,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,7 +99,7 @@ fun StatsScreen(viewModel: StatsViewModel = hiltViewModel()) {
             onNext = viewModel::next,
         )
         when (val s = state) {
-            StatsUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            StatsUiState.Loading -> StatsSkeleton()
             StatsUiState.Failed -> Column(
                 Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -116,7 +125,7 @@ private fun PeriodHeader(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp)) {
+    Column(Modifier.readableWidth().padding(horizontal = 16.dp).padding(top = 12.dp)) {
         val kinds = listOf(PeriodKind.WEEK to R.string.stats_week, PeriodKind.MONTH to R.string.stats_month, PeriodKind.YEAR to R.string.stats_year)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             kinds.forEachIndexed { i, (kind, label) ->
@@ -124,6 +133,8 @@ private fun PeriodHeader(
                     selected = period.kind == kind,
                     onClick = { onKind(kind) },
                     shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
+                    // On the moving background the unselected parts are glass like the cards, not solid.
+                    colors = SegmentedButtonDefaults.colors(inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = CARD_ALPHA)),
                 ) { Text(stringResource(label)) }
             }
         }
@@ -188,23 +199,43 @@ private fun StatsContent(
     artistImages: Map<String, String>,
     onRefresh: () -> Unit,
 ) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
+    // One column on a phone held upright, two side by side when there is room (a phone on its side, a tablet).
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(STATS_COLUMN),
+        modifier = Modifier.fillMaxSize().readableWidth(WIDE_STATS),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalItemSpacing = 16.dp,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { ComparisonNote(report) }
+        item(span = StaggeredGridItemSpan.FullLine) { ComparisonNote(report) }
         if (report.current.listens <= 0.0) {
-            item { StatsCard(stringResource(R.string.stats_listening)) { Text(stringResource(R.string.stats_no_listens)) } }
-            return@LazyColumn
+            item(span = StaggeredGridItemSpan.FullLine) {
+                StatsCard(stringResource(R.string.stats_listening)) { Text(stringResource(R.string.stats_no_listens)) }
+            }
+            return@LazyVerticalStaggeredGrid
         }
-        item { ExplorationCard(report) }
-        item { ListeningCard(report) }
-        item { GenresCard(report, includeNoGenre, onIncludeNoGenre, onRefresh) }
-        item { ComfortCard(report) }
-        item { TopCard(report, artistImages) }
-        item { ProfileCard(report) }
-        if (report.decades.isNotEmpty()) item { DecadesCard(report) }
+        item { ExplorationCard(report, Modifier.entrance(0)) }
+        item { ListeningCard(report, Modifier.entrance(1)) }
+        item { GenresCard(report, includeNoGenre, onIncludeNoGenre, onRefresh, Modifier.entrance(2)) }
+        item { ComfortCard(report, Modifier.entrance(3)) }
+        item { TopCard(report, artistImages, Modifier.entrance(4)) }
+        item { ProfileCard(report, Modifier.entrance(5)) }
+        if (report.decades.isNotEmpty()) item { DecadesCard(report, Modifier.entrance(6)) }
+    }
+}
+
+private val STATS_COLUMN = 340.dp
+private val WIDE_STATS = 1100.dp
+
+/** Card shapes shimmering while the statistics are counted. */
+@Composable
+private fun StatsSkeleton() {
+    Column(Modifier.fillMaxSize().readableWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        repeat(3) { i ->
+            GlassCard(Modifier.fillMaxWidth(), MaterialTheme.colorScheme.surfaceContainerLow) {
+                ShimmerLines(if (i == 0) 4 else 3, Modifier.padding(16.dp).fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -227,14 +258,19 @@ private fun ComparisonNote(report: StatsReport) {
 }
 
 @Composable
-private fun StatsCard(title: String, modifier: Modifier = Modifier, action: @Composable (() -> Unit)? = null, content: @Composable () -> Unit) {
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
+private fun StatsCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    info: String? = null,
+    action: @Composable (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    GlassCard(modifier.fillMaxWidth(), MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                info?.let { InfoButton(title, it) }
+                Spacer(Modifier.weight(1f))
                 action?.invoke()
             }
             content()
@@ -308,7 +344,7 @@ private fun MetricTile(label: String, value: String, caption: String?, delta: De
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        CountUpText(value, key = label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         delta?.let { DeltaLabel(it, versus) }
     }
@@ -331,13 +367,13 @@ private fun percent(share: Double) = "${(share * 100).roundToInt()}%"
 // ---- A: exploration ----
 
 @Composable
-private fun ExplorationCard(report: StatsReport) {
+private fun ExplorationCard(report: StatsReport, modifier: Modifier = Modifier) {
     val c = report.current
     val u = report.usual
     val locale = locale()
     val versus = usualName(report)
     val number = NumberFormat.getIntegerInstance(locale)
-    StatsCard(stringResource(R.string.stats_exploration)) {
+    StatsCard(stringResource(R.string.stats_exploration), modifier, info = stringResource(R.string.stats_variety_help)) {
         TileGrid(
             listOf(
                 { m ->
@@ -370,20 +406,19 @@ private fun ExplorationCard(report: StatsReport) {
                 },
             ),
         )
-        Text(stringResource(R.string.stats_variety_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 // ---- B: listening ----
 
 @Composable
-private fun ListeningCard(report: StatsReport) {
+private fun ListeningCard(report: StatsReport, modifier: Modifier = Modifier) {
     val c = report.current
     val u = report.usual
     val locale = locale()
     val versus = usualName(report)
     val number = NumberFormat.getIntegerInstance(locale)
-    StatsCard(stringResource(R.string.stats_listening)) {
+    StatsCard(stringResource(R.string.stats_listening), modifier) {
         TileGrid(
             listOf(
                 { m -> MetricTile(stringResource(R.string.stats_listens), number.format(c.listens.roundToInt()), null, delta(c.listens, u?.listens, DeltaKind.RELATIVE, null, locale), versus, m) },
@@ -436,8 +471,14 @@ private fun barLabels(report: StatsReport): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GenresCard(report: StatsReport, includeNoGenre: Boolean, onIncludeNoGenre: (Boolean) -> Unit, onRefresh: () -> Unit) {
-    StatsCard(stringResource(R.string.stats_genres)) {
+private fun GenresCard(
+    report: StatsReport,
+    includeNoGenre: Boolean,
+    onIncludeNoGenre: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    StatsCard(stringResource(R.string.stats_genres), modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.stats_include_no_genre), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(checked = includeNoGenre, onCheckedChange = onIncludeNoGenre)
@@ -553,8 +594,8 @@ private fun trendLabels(periods: List<StatsPeriod>): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComfortCard(report: StatsReport) {
-    StatsCard(stringResource(R.string.stats_comfort)) {
+private fun ComfortCard(report: StatsReport, modifier: Modifier = Modifier) {
+    StatsCard(stringResource(R.string.stats_comfort), modifier) {
         val comfort = report.comfort
         if (comfort == null || comfort.total <= 0) {
             Text(stringResource(R.string.stats_comfort_unavailable), style = MaterialTheme.typography.bodyMedium)
@@ -644,14 +685,19 @@ private fun GenreChip(name: String) {
 // ---- F: top lists ----
 
 @Composable
-private fun TopCard(report: StatsReport, artistImages: Map<String, String>) {
+private fun TopCard(report: StatsReport, artistImages: Map<String, String>, modifier: Modifier = Modifier) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    StatsCard(stringResource(R.string.stats_top)) {
+    StatsCard(stringResource(R.string.stats_top), modifier) {
         val tabs = listOf(R.string.stats_artists, R.string.stats_albums, R.string.stats_songs)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { i, label ->
-                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, tabs.size)) {
+                SegmentedButton(
+                    selected = tab == i,
+                    onClick = { tab = i },
+                    shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
+                    colors = SegmentedButtonDefaults.colors(inactiveContainerColor = Color.Transparent),
+                ) {
                     Text(stringResource(label))
                 }
             }
@@ -728,7 +774,7 @@ private fun TopRow(rank: Int, item: TopItem, showDetail: Boolean, picture: Strin
 // ---- G: listening profile ----
 
 @Composable
-private fun ProfileCard(report: StatsReport) {
+private fun ProfileCard(report: StatsReport, modifier: Modifier = Modifier) {
     val labels = mapOf(
         RadarAxis.VARIETY to stringResource(R.string.stats_axis_variety),
         RadarAxis.DISCOVERY to stringResource(R.string.stats_axis_discovery),
@@ -736,7 +782,7 @@ private fun ProfileCard(report: StatsReport) {
         RadarAxis.REPETITION to stringResource(R.string.stats_axis_repetition),
         RadarAxis.CONSISTENCY to stringResource(R.string.stats_axis_consistency),
     )
-    StatsCard(stringResource(R.string.stats_profile)) {
+    StatsCard(stringResource(R.string.stats_profile), modifier, info = stringResource(R.string.stats_profile_help)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             LegendItem(StatsColors.thisPeriod(), thisPeriodName(report.period.kind))
             if (report.usualRadar != null) LegendItem(StatsColors.usual(), usualLegend(report))
@@ -762,15 +808,14 @@ private fun ProfileCard(report: StatsReport) {
                 }
             }
         }
-        Text(stringResource(R.string.stats_profile_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 // ---- Decades ----
 
 @Composable
-private fun DecadesCard(report: StatsReport) {
-    StatsCard(stringResource(R.string.stats_decades)) {
+private fun DecadesCard(report: StatsReport, modifier: Modifier = Modifier) {
+    StatsCard(stringResource(R.string.stats_decades), modifier) {
         val max = report.decades.maxOf { maxOf(it.share, it.usualShare ?: 0.0) }.takeIf { it > 0 } ?: 1.0
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             report.decades.forEach { d ->

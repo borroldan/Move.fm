@@ -1,5 +1,7 @@
 package com.borroldan.movefm
 
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
@@ -13,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 @HiltAndroidApp
-class MoveFmApp : Application(), Configuration.Provider {
+class MoveFmApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var syncScheduler: HistorySyncScheduler
     @Inject lateinit var liveTracking: LiveTrackingController
@@ -25,6 +27,9 @@ class MoveFmApp : Application(), Configuration.Provider {
     // workers can receive their dependencies from Hilt.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+
+    /** Every picture (covers, artists) fades in when it arrives instead of popping in. */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this).crossfade(true).build()
 
     override fun onCreate() {
         super.onCreate()

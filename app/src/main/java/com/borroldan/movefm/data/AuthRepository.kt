@@ -7,7 +7,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
-data class UserProfile(val name: String = "", val username: String = "", val email: String = "")
+/** What the app keeps about a user besides the login: a username and the e-mail address (no full name). */
+data class UserProfile(val username: String = "", val email: String = "")
 
 private const val DATABASE_TIMEOUT_MS = 10_000L
 
@@ -34,7 +35,6 @@ class AuthRepository @Inject constructor(private val auth: FirebaseAuth) {
         return runCatching {
             val snapshot = withTimeout(DATABASE_TIMEOUT_MS) { userNode(uid).get().await() }
             UserProfile(
-                name = snapshot.child("name").value?.toString().orEmpty(),
                 username = snapshot.child("username").value?.toString().orEmpty(),
                 email = snapshot.child("email").value?.toString().orEmpty(),
             )

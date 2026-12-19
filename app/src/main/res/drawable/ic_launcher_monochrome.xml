@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's icon: a sound wave that grows and rises, ending in a dot (stretching one's taste). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M31,57.3L32,57.2L33,57L34,56.6L35,56L36,55.4L37,54.7L38,54.1L39,53.7L40,53.4L41,53.5L42,53.9L43,54.6L44,55.6L45,56.7L46,57.9L47,58.9L48,59.6L49,59.9L50,59.6L51,58.8L52,57.5L53,55.8L54,53.9L55,52.1L56,50.6L57,49.6L58,49.4L59,50L60,51.5L61,53.7L62,56.4L63,59.2L64,61.8L65,63.8L66,64.9L67,64.9L68,63.7L69,61.3L70,58L71,54.2L72,50.4L73,46.9L74,44.5L75,43.3"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M70.40,43.30a4.60,4.60 0,1 1,9.20,0a4.60,4.60 0,1 1,-9.20,0z" />
+</vector>
