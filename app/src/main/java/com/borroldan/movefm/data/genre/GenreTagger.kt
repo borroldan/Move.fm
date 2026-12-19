@@ -4,15 +4,15 @@ import android.util.Log
 import com.borroldan.movefm.data.history.HistoryRepository
 import com.borroldan.movefm.data.history.Play
 import com.borroldan.movefm.data.history.readPlay
-import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.stats.FirstSeenIndex
 import com.borroldan.movefm.data.stats.STATS_CACHE
 import com.borroldan.movefm.data.stats.summaryPathsAt
+import com.borroldan.movefm.data.userNode
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseException
 import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.Query
 import com.google.firebase.database.ServerValue
 import java.time.ZoneId
 import javax.inject.Inject
@@ -422,9 +422,8 @@ class GenreTagger @Inject constructor(
 
     private fun resultOf(genres: List<String>) = if (genres.isEmpty()) GenreResult.Unknown else GenreResult.Found(genres)
 
-    private suspend fun read(query: com.google.firebase.database.Query): DataSnapshot =
+    private suspend fun read(query: Query): DataSnapshot =
         withTimeout(DATABASE_TIMEOUT_MS) { query.get().await() }
 
-    private fun userNode() = FirebaseDatabase.getInstance().getReference("Users")
-        .child(auth.currentUser?.uid ?: throw SpotifyNotConnectedException("not logged in"))
+    private fun userNode() = auth.userNode()
 }

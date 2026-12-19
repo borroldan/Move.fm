@@ -7,34 +7,30 @@ import com.borroldan.movefm.data.genre.countChanges
 import com.borroldan.movefm.data.genre.isSpotifyId
 import com.borroldan.movefm.data.genre.trackKey
 import com.borroldan.movefm.data.spotify.SpotifyAccessTokens
-import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
 import com.borroldan.movefm.data.stats.FirstSeenIndex
 import com.borroldan.movefm.data.stats.STATS_CACHE
+import com.borroldan.movefm.data.userNode
+import com.borroldan.movefm.data.values
 import com.borroldan.movefm.work.GenreTaggingScheduler
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
-import com.google.firebase.database.Query
-import com.google.firebase.database.ValueEventListener
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import retrofit2.HttpException
 
 private const val TAG = "MoveFmSync"
 private const val DATABASE_TIMEOUT_MS = 20_000L
@@ -66,7 +62,7 @@ class HistoryRepository @Inject constructor(
         val user = userNode()
         val state = withTimeout(DATABASE_TIMEOUT_MS) { user.child("historySync").get().await() }
         val cursor = state.child("lastPlayedAt").getValue(Long::class.java)
-        val response = withAccessToken { token -> api.recentlyPlayed("Bearer $token", RECENTLY_PLAYED_LIMIT, cursor) }
+        val response = tokens.withAccessToken { token -> api.recentlyPlayed("Bearer $token", RECENTLY_PLAYED_LIMIT, cursor) }
         val listed = response.toPlays().filter { cursor == null || it.playedAt > cursor }
         // Listens that live tracking already saved are not saved again under Spotify's time.
         val live = if (listed.isEmpty()) emptyList() else liveAround(user, listed.minOf { it.playedAt - (it.durationMs ?: 0) }, listed.maxOf { it.playedAt })
@@ -91,45 +87,22 @@ class HistoryRepository @Inject constructor(
      * The newest [limit] plays, newest first, updated live; with [before], the newest ones played
      * before that time (for jumping back to a month).
      */
-    fun recentPlays(limit: Int, before: Long? = null): Flow<List<Play>> = callbackFlow {
+    fun recentPlays(limit: Int, before: Long? = null): Flow<List<Play>> = flow {
+        // The user's node is looked up when the flow is collected, not when it is created.
         val ordered = userNode().child("history").orderByKey()
         val query = (before?.let { ordered.endBefore(Play.keyOf(it)) } ?: ordered).limitToLast(limit)
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(snapshot.children.mapNotNull(::readPlay).reversed())
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
-            }
-        }
-        query.addValueEventListener(listener)
-        awaitClose { query.removeEventListener(listener) }
+        emitAll(query.values { snapshot -> snapshot.children.mapNotNull(::readPlay).reversed() })
     }
 
     /** The oldest [limit] plays from [start] on, newest first, updated live. */
     fun playsFrom(start: Long, limit: Int): Flow<List<Play>> =
-        listen(userNode().child("history").orderByKey().startAt(Play.keyOf(start)).limitToFirst(limit)) { snapshot ->
+        userNode().child("history").orderByKey().startAt(Play.keyOf(start)).limitToFirst(limit).values { snapshot ->
             snapshot.children.mapNotNull(::readPlay).reversed()
         }
 
     /** The time of the oldest listen, or null if there is none; updated live, for example after an import. */
     fun firstPlayedAt(): Flow<Long?> =
-        listen(userNode().child("history").orderByKey().limitToFirst(1)) { it.children.firstOrNull()?.key?.toLongOrNull() }
-
-    private fun <T> listen(query: Query, read: (DataSnapshot) -> T): Flow<T> = callbackFlow {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(read(snapshot))
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
-            }
-        }
-        query.addValueEventListener(listener)
-        awaitClose { query.removeEventListener(listener) }
-    }
+        userNode().child("history").orderByKey().limitToFirst(1).values { it.children.firstOrNull()?.key?.toLongOrNull() }
 
     data class ImportResult(val imported: Int, val skipped: Int, val files: Int)
 
@@ -263,7 +236,7 @@ class HistoryRepository @Inject constructor(
         play.releaseDate?.let { return it }
         val trackId = play.trackId ?: return null
         return try {
-            val date = withAccessToken { token -> api.track("Bearer $token", trackId) }.album?.releaseDate
+            val date = tokens.withAccessToken { token -> api.track("Bearer $token", trackId) }.album?.releaseDate
                 ?.takeIf { releaseYear(it) != null } ?: return null
             val node = userNode().child("history/${play.key}")
             // Only for a listen that still exists, so a deleted one does not come back as a stub.
@@ -288,16 +261,7 @@ class HistoryRepository @Inject constructor(
         }
     }
 
-    /** On 401 the access token may have been revoked early: refresh once and try again. */
-    private suspend fun <T> withAccessToken(call: suspend (String) -> T): T = try {
-        call(tokens.accessToken())
-    } catch (e: HttpException) {
-        if (e.code() != 401) throw e
-        call(tokens.accessToken(forceRefresh = true))
-    }
-
-    private fun userNode() = FirebaseDatabase.getInstance().getReference("Users")
-        .child(auth.currentUser?.uid ?: throw SpotifyNotConnectedException("not logged in"))
+    private fun userNode() = auth.userNode()
 
 }
 

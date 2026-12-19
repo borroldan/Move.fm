@@ -117,8 +117,11 @@ fun genreKey(genre: String): String = buildString {
     genre.forEach { c -> if (c in FORBIDDEN_IN_KEYS || c.code < 32) append("%%%02X".format(c.code)) else append(c) }
 }
 
+// Compiled once: genreFromKey runs for every genre count that is read.
+private val ESCAPED = Regex("%([0-9A-F]{2})")
+
 /** The genre name a [genreKey] stands for. */
-fun genreFromKey(key: String): String = Regex("%([0-9A-F]{2})").replace(key) { it.groupValues[1].toInt(16).toChar().toString() }
+fun genreFromKey(key: String): String = ESCAPED.replace(key) { it.groupValues[1].toInt(16).toChar().toString() }
 
 /** Database paths and amounts that change the monthly counts when [plays] (time to genres) are added or, with -1, removed. */
 fun countChanges(plays: List<Pair<Long, List<String>>>, sign: Int): Map<String, Long> =

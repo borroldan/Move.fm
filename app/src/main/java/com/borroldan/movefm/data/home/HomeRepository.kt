@@ -10,21 +10,18 @@ import com.borroldan.movefm.data.history.thumbnail
 import com.borroldan.movefm.data.spotify.ArtistObject
 import com.borroldan.movefm.data.spotify.FullArtistObject
 import com.borroldan.movefm.data.spotify.SpotifyAccessTokens
-import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
 import com.borroldan.movefm.data.stats.PeriodKind
 import com.borroldan.movefm.data.stats.StatsData
 import com.borroldan.movefm.data.stats.StatsPeriod
 import com.borroldan.movefm.data.stats.StatsRepository
 import com.borroldan.movefm.data.stats.nameKey
+import com.borroldan.movefm.data.userNode
+import com.borroldan.movefm.data.values
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.Query
 import com.google.firebase.database.ServerValue
-import com.google.firebase.database.ValueEventListener
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -38,9 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -204,7 +199,7 @@ class HomeRepository @Inject constructor(
     private val tokens: SpotifyAccessTokens,
     private val clock: DiscoveryClock,
 ) {
-    fun pick(day: LocalDate): Flow<DailyPick?> = listen(userNode().child("${node()}/picks/$day")) { pickFrom(it) }
+    fun pick(day: LocalDate): Flow<DailyPick?> = userNode().child("${node()}/picks/$day").values { pickFrom(it) }
 
     /** The picks of the last [days] days, oldest first. */
     suspend fun recentPicks(days: Long, zone: ZoneId = ZoneId.systemDefault()): List<DailyPick> = withContext(Dispatchers.IO) {
@@ -266,7 +261,7 @@ class HomeRepository @Inject constructor(
         if (updates.isNotEmpty()) withTimeout(DATABASE_TIMEOUT_MS) { user.updateChildren(updates).await() }
     }
 
-    fun goals(week: StatsPeriod): Flow<WeekGoals?> = listen(userNode().child("${node()}/goals/${week.id}")) { goalsFrom(it) }
+    fun goals(week: StatsPeriod): Flow<WeekGoals?> = userNode().child("${node()}/goals/${week.id}").values { goalsFrom(it) }
 
     suspend fun setGoals(week: StatsPeriod, goals: WeekGoals) {
         val value = mapOf("skipped" to goals.skipped, "targets" to goals.targets.mapKeys { it.key.name })
@@ -642,9 +637,9 @@ class HomeRepository @Inject constructor(
 
     /** The artist on Spotify: by the ID Wikidata gives, or else by an exact name match in Spotify's search. */
     private suspend fun spotifyArtist(artist: ArtistCandidate): FullArtistObject? {
-        artist.spotifyId?.let { id -> return withAccessToken { spotify.artist("Bearer $it", id) } }
+        artist.spotifyId?.let { id -> return tokens.withAccessToken { spotify.artist("Bearer $it", id) } }
         val wanted = GenreGraph.norm(artist.name)
-        return withAccessToken { spotify.search("Bearer $it", artist.name, "artist") }.artists?.items.orEmpty()
+        return tokens.withAccessToken { spotify.search("Bearer $it", artist.name, "artist") }.artists?.items.orEmpty()
             .firstOrNull { it.id != null && GenreGraph.norm(it.name.orEmpty()) == wanted }
     }
 
@@ -658,7 +653,7 @@ class HomeRepository @Inject constructor(
             if (artist.spotifyId != null) a.id == artist.spotifyId else GenreGraph.norm(a.name) == name
         }
         val phrase = artist.name.replace("\"", "")
-        val match = withAccessToken { spotify.search("Bearer $it", "artist:\"$phrase\"", "album") }.albums?.items.orEmpty()
+        val match = tokens.withAccessToken { spotify.search("Bearer $it", "artist:\"$phrase\"", "album") }.albums?.items.orEmpty()
             .firstOrNull { a -> a.albumType.equals("album", ignoreCase = true) && a.artists.any(byArtist) }
             ?: return null
         return Suggestion(match.name, artist.name, match.images?.let(::thumbnail), "https://open.spotify.com/album/${match.id}")
@@ -667,7 +662,7 @@ class HomeRepository @Inject constructor(
     /** A playlist named after the genre, Spotify's own if there is one. */
     private suspend fun playlist(genre: String): Suggestion? {
         val wanted = GenreGraph.norm(genre)
-        val found = withAccessToken { spotify.search("Bearer $it", genre, "playlist") }.playlists?.items.orEmpty().filterNotNull()
+        val found = tokens.withAccessToken { spotify.search("Bearer $it", genre, "playlist") }.playlists?.items.orEmpty().filterNotNull()
             .filter { GenreGraph.norm(it.name).contains(wanted) }
         val chosen = found.firstOrNull { it.owner?.id == "spotify" } ?: found.firstOrNull() ?: return null
         return Suggestion(chosen.name, chosen.owner?.displayName, chosen.images?.let(::thumbnail), "https://open.spotify.com/playlist/${chosen.id}")
@@ -701,32 +696,9 @@ class HomeRepository @Inject constructor(
         return Rediscovery(artist?.copy(image = picture ?: artist.image), genre)
     }
 
-    /** Counts listens of the artists of recent picks (without feedback) since each was made. */
-    private suspend fun <T> withAccessToken(call: suspend (String) -> T): T = try {
-        call(tokens.accessToken())
-    } catch (e: HttpException) {
-        if (e.code() != 401) throw e
-        call(tokens.accessToken(forceRefresh = true))
-    }
-
     private suspend fun read(query: Query): DataSnapshot = withTimeout(DATABASE_TIMEOUT_MS) { query.get().await() }
 
-    private fun <T> listen(query: Query, read: (DataSnapshot) -> T): Flow<T> = callbackFlow {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                trySend(read(snapshot))
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
-            }
-        }
-        query.addValueEventListener(listener)
-        awaitClose { query.removeEventListener(listener) }
-    }
-
-    private fun userNode() = FirebaseDatabase.getInstance().getReference("Users")
-        .child(auth.currentUser?.uid ?: throw SpotifyNotConnectedException("not logged in"))
+    private fun userNode() = auth.userNode()
 }
 
 private fun Suggestion.toMap() = mapOf("name" to name, "detail" to detail, "image" to image, "url" to url, "listeners" to listeners)

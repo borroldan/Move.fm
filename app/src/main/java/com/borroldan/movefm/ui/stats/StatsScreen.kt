@@ -1,15 +1,5 @@
 package com.borroldan.movefm.ui.stats
 
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import com.borroldan.movefm.ui.theme.CARD_ALPHA
-import com.borroldan.movefm.ui.theme.CountUpText
-import com.borroldan.movefm.ui.theme.ShimmerLines
-import com.borroldan.movefm.ui.theme.entrance
-import com.borroldan.movefm.ui.theme.readableWidth
-import com.borroldan.movefm.ui.theme.GlassCard
-import com.borroldan.movefm.ui.common.InfoButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -35,7 +26,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +67,14 @@ import com.borroldan.movefm.data.stats.RadarAxis
 import com.borroldan.movefm.data.stats.StatsPeriod
 import com.borroldan.movefm.data.stats.StatsReport
 import com.borroldan.movefm.data.stats.TopItem
+import com.borroldan.movefm.ui.common.ArtistPlaceholder
+import com.borroldan.movefm.ui.common.InfoButton
+import com.borroldan.movefm.ui.theme.CARD_ALPHA
+import com.borroldan.movefm.ui.theme.CountUpText
+import com.borroldan.movefm.ui.theme.GlassCard
+import com.borroldan.movefm.ui.theme.ShimmerLines
+import com.borroldan.movefm.ui.theme.entrance
+import com.borroldan.movefm.ui.theme.readableWidth
 import java.text.NumberFormat
 import java.time.Month
 import java.time.format.DateTimeFormatter
@@ -581,9 +580,10 @@ private fun TrendDetails(label: String, values: List<Triple<String, Color, Doubl
 @Composable
 private fun trendLabels(periods: List<StatsPeriod>): List<String> {
     val locale = locale()
+    val week = DateTimeFormatter.ofPattern("MMM d", locale)
     return periods.map { p ->
         when (p.kind) {
-            PeriodKind.WEEK -> p.start.format(DateTimeFormatter.ofPattern("MMM d", locale))
+            PeriodKind.WEEK -> p.start.format(week)
             PeriodKind.MONTH -> p.start.month.getDisplayName(DateTextStyle.SHORT_STANDALONE, locale)
             PeriodKind.YEAR -> p.start.year.toString()
         }
@@ -711,7 +711,7 @@ private fun TopCard(report: StatsReport, artistImages: Map<String, String>, modi
             items.take(if (expanded) items.size else 5).forEachIndexed { i, item ->
                 // Artists get their own picture where Spotify has one, otherwise an album cover.
                 val picture = if (tab == 0) item.artistId?.let(artistImages::get) else null
-                TopRow(i + 1, item, showDetail = tab != 0, picture = picture)
+                TopRow(i + 1, item, artist = tab == 0, picture = picture)
             }
         }
         if (items.size > 5) {
@@ -723,15 +723,16 @@ private fun TopCard(report: StatsReport, artistImages: Map<String, String>, modi
 }
 
 @Composable
-private fun TopRow(rank: Int, item: TopItem, showDetail: Boolean, picture: String? = null) {
+private fun TopRow(rank: Int, item: TopItem, artist: Boolean, picture: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$rank", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         val cover = Modifier.size(44.dp).clip(if (picture != null) CircleShape else RoundedCornerShape(6.dp))
         val image = picture ?: item.image
-        if (image != null) {
-            AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = cover)
-        } else {
-            Box(cover.background(MaterialTheme.colorScheme.surfaceVariant))
+        when {
+            image != null -> AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = cover)
+            // An artist with no picture and no album cover, for example one known only from imported listens.
+            artist -> ArtistPlaceholder(Modifier.size(44.dp))
+            else -> Box(cover.background(MaterialTheme.colorScheme.surfaceVariant))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -756,7 +757,7 @@ private fun TopRow(rank: Int, item: TopItem, showDetail: Boolean, picture: Strin
                     }
                 }
             }
-            if (showDetail) {
+            if (!artist) {
                 item.detail?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

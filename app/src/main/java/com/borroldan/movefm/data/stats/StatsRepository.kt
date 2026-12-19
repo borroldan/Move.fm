@@ -5,12 +5,11 @@ import com.borroldan.movefm.data.history.Play
 import com.borroldan.movefm.data.history.readPlay
 import com.borroldan.movefm.data.history.thumbnail
 import com.borroldan.movefm.data.spotify.SpotifyAccessTokens
-import com.borroldan.movefm.data.spotify.SpotifyNotConnectedException
 import com.borroldan.movefm.data.spotify.SpotifyWebApi
+import com.borroldan.movefm.data.userNode
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.Query
 import java.time.Instant
 import java.time.LocalDate
@@ -303,7 +302,7 @@ class StatsRepository @Inject constructor(
                 continue
             }
             try {
-                val image = withAccessToken { token -> api.artist("Bearer $token", id) }.images.let(::thumbnail) ?: continue
+                val image = tokens.withAccessToken { token -> api.artist("Bearer $token", id) }.images.let(::thumbnail) ?: continue
                 result[id] = image
                 save(node, mapOf(id to image), "Artist pictures")
             } catch (e: Exception) {
@@ -316,16 +315,7 @@ class StatsRepository @Inject constructor(
         result
     }
 
-    /** On 401 the access token may have been revoked early: refresh once and try again. */
-    private suspend fun <T> withAccessToken(call: suspend (String) -> T): T = try {
-        call(tokens.accessToken())
-    } catch (e: HttpException) {
-        if (e.code() != 401) throw e
-        call(tokens.accessToken(forceRefresh = true))
-    }
-
     private suspend fun read(query: Query): DataSnapshot = withTimeout(DATABASE_TIMEOUT_MS) { query.get().await() }
 
-    private fun userNode() = FirebaseDatabase.getInstance().getReference("Users")
-        .child(auth.currentUser?.uid ?: throw SpotifyNotConnectedException("not logged in"))
+    private fun userNode() = auth.userNode()
 }

@@ -6,12 +6,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
+// Compiled once: releaseYear runs for every listen when the statistics are counted.
+private val RELEASE_DATE = Regex("""(\d{4})(-\d{2}(-\d{2})?)?""")
+
 /**
  * The year of a release date as Spotify gives it ("1997", "1997-05" or "1997-05-21"), or null if
  * it is malformed or unknown (Spotify sends "0000" for some old recordings).
  */
 fun releaseYear(date: String): Int? =
-    Regex("""(\d{4})(-\d{2}(-\d{2})?)?""").matchEntire(date)?.groupValues?.get(1)?.toInt()?.takeIf { it > 0 }
+    RELEASE_DATE.matchEntire(date)?.groupValues?.get(1)?.toInt()?.takeIf { it > 0 }
 
 /**
  * What the details view shows: [date], and [albumYear] when the song is older than its album, as
